@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import hmac
 import os
 import secrets
@@ -315,7 +316,7 @@ STRIPE_SECRET_KEY=sk_live_{secrets.token_hex(24)}
 
         try:
             os.chmod(tmp_db_path, 0o600)
-            with sqlite3.connect(tmp_db_path) as conn:
+            with contextlib.closing(sqlite3.connect(tmp_db_path)) as conn, conn:
                 cursor = conn.cursor()
                 cursor.execute(
                     """

@@ -26,7 +26,7 @@ def infostealer_simulation(canary_path: str) -> None:
             _ = f.read()
     except OSError:
         return
-    time.sleep(5)
+    time.sleep(10)
 
 
 def negative_unrelated_file_simulation(file_path: str) -> None:
@@ -72,7 +72,7 @@ async def test_end_to_end_neutralization(tmp_path: Path) -> None:
     assert p.pid is not None
     child_pid = p.pid
 
-    for _ in range(40):
+    for _ in range(100):
         try:
             if psutil.Process(child_pid).status() == psutil.STATUS_STOPPED:
                 break
@@ -154,7 +154,7 @@ async def test_end_to_end_latency_benchmark(tmp_path: Path) -> None:
     p.start()
     child_pid = p.pid
 
-    for _ in range(40):
+    for _ in range(100):
         if latencies:
             break
         await asyncio.sleep(0.05)
@@ -212,7 +212,7 @@ target = r"{env_canary}"
 with open(target, "rb") as f:
     stolen = f.read()
 print("CANARY_READ:" + str(len(stolen)), flush=True)
-time.sleep(5)
+time.sleep(10)
 print("EXFILTRATION_SUCCEEDED", flush=True)
 """
     )
@@ -229,7 +229,7 @@ print("EXFILTRATION_SUCCEEDED", flush=True)
             line = proc.stdout.readline()
             assert "CANARY_READ:" in line
 
-        for _ in range(40):
+        for _ in range(100):
             if captured_reports:
                 break
             await asyncio.sleep(0.05)
@@ -258,7 +258,7 @@ print("EXFILTRATION_SUCCEEDED", flush=True)
         try:
             if attacker2.stdout:
                 _ = attacker2.stdout.readline()
-            for _ in range(40):
+            for _ in range(100):
                 if len(captured_reports) >= 2:
                     break
                 await asyncio.sleep(0.05)

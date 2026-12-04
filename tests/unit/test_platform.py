@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -208,3 +209,33 @@ def test_adapters_block_system_and_broadcast_pids() -> None:
                 ProcessOwnershipViolation, match="invalid or system PID"
             ):
                 adapter.resume_pid(bad_pid)
+
+
+def test_tier2_skips_multiprocessing_resource_tracker() -> None:
+    adapter = LinuxAdapter()
+    now = time.time()
+
+    tracker = MagicMock()
+    tracker.info = {
+        "pid": 66002,
+        "uids": MagicMock(real=1000),
+        "create_time": now - 0.1,
+        "status": "running",
+        "cmdline": [
+            "/usr/bin/python3",
+            "-c",
+            "from multiprocessing.resource_tracker import main;main(4)",
+        ],
+    }
+    attacker = MagicMock()
+    attacker.info = {
+        "pid": 66001,
+        "uids": MagicMock(real=1000),
+        "create_time": now - 0.2,
+        "status": "running",
+        "cmdline": ["/usr/bin/python3", "stealer.py"],
+    }
+
+    with patch.object(adapter, "get_process_lineage", return_value=[]):
+        with patch("psutil.process_iter", return_value=[tracker, attacker]):
+            assert adapter._find_recent_user_pid(current_owner=1000) == 66001

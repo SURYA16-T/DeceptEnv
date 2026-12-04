@@ -64,19 +64,24 @@ class PlatformAdapter(ABC):
             *self.get_process_lineage(os.getpid()),
         }
         iter_attrs = (
-            ["pid", "create_time", "status"]
+            ["pid", "create_time", "status", "cmdline"]
             if owner_lookup is not None
-            else ["pid", "uids", "create_time", "status"]
+            else ["pid", "uids", "create_time", "status", "cmdline"]
         )
         for p in psutil.process_iter(iter_attrs):
             try:
                 pid = int(p.info.get("pid") or 0)
                 create_time = p.info.get("create_time")
                 status = p.info.get("status")
+                cmdline = p.info.get("cmdline")
 
                 if pid < min_pid or not create_time or pid in excluded_pids:
                     continue
                 if status in (psutil.STATUS_STOPPED, psutil.STATUS_ZOMBIE):
+                    continue
+                if isinstance(cmdline, list) and any(
+                    "multiprocessing.resource_tracker" in str(arg) for arg in cmdline
+                ):
                     continue
 
                 if owner_lookup is not None:

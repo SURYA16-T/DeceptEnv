@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import stat
+import sys
 from pathlib import Path
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -32,6 +33,46 @@ _FORBIDDEN_TREE_ROOTS = (
     Path("/proc"),
     Path("/sys"),
 )
+
+
+def _anchored_path(anchor: str, posix_path: Path) -> Path:
+    """Anchor a canonical POSIX deny-list path onto the resolved filesystem root."""
+    rel = posix_path.as_posix().lstrip("/")
+    return Path(anchor) / rel if rel else Path(anchor)
+
+
+def _is_forbidden_resolved_path(resolved: Path) -> bool:
+    """Return True when a resolved path points to an OS root or protected system tree."""
+    anchor = resolved.anchor
+    if anchor and resolved == Path(anchor):
+        return True
+
+    exact_roots = (
+        {_anchored_path(anchor, root) for root in _FORBIDDEN_EXACT_ROOTS}
+        if anchor
+        else _FORBIDDEN_EXACT_ROOTS
+    )
+    if resolved in exact_roots:
+        return True
+
+    tree_roots = [
+        _anchored_path(anchor, root) if anchor else root
+        for root in _FORBIDDEN_TREE_ROOTS
+    ]
+    if sys.platform == "win32":
+        for env_var in (
+            "SystemRoot",
+            "WINDIR",
+            "PROGRAMFILES",
+            "PROGRAMFILES(X86)",
+            "PROGRAMDATA",
+        ):
+            raw = os.environ.get(env_var, "").strip()
+            if raw:
+                tree_roots.append(Path(raw).resolve())
+
+    return any(resolved == root or resolved.is_relative_to(root) for root in tree_roots)
+
 
 _ALLOWED_LOG_LEVELS = frozenset({"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"})
 _BLOCKED_WEBHOOK_HOSTS = frozenset(
@@ -84,17 +125,14 @@ class SecurityConfig(BaseModel):
         """
         Reject user-planted symlinked roots, resolve canonical paths, and block critical OS trees.
         """
-        if v.is_symlink() and str(v) != "/tmp":  # noqa: S108
+        if v.is_symlink() and v.as_posix() != "/tmp":  # noqa: S108
             raise ValueError(
                 f"Cannot use symlink {v} as a canary directory for security."
             )
 
         resolved = v.resolve()
 
-        if resolved in _FORBIDDEN_EXACT_ROOTS or any(
-            resolved == root or resolved.is_relative_to(root)
-            for root in _FORBIDDEN_TREE_ROOTS
-        ):
+        if _is_forbidden_resolved_path(resolved):
             raise ValueError(
                 f"Cannot use {resolved} as a canary directory for security."
             )

@@ -1,6 +1,8 @@
+import contextlib
 import os
 import sqlite3
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -46,8 +48,9 @@ def test_canary_deployer_aws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     assert aws_file.name == "credentials.honey"
     assert (tmp_path / ".aws" / "credentials.honey").exists()
 
-    stat = os.stat(aws_file)
-    assert (stat.st_mode & 0o777) == 0o600
+    if os.name == "posix":
+        stat = os.stat(aws_file)
+        assert (stat.st_mode & 0o777) == 0o600
 
 
 def test_canary_deployer_chrome_cookies(
@@ -61,7 +64,7 @@ def test_canary_deployer_chrome_cookies(
     assert cookie_file.exists()
     assert cookie_file.name == "Cookies.honey"
 
-    with sqlite3.connect(cookie_file) as conn:
+    with contextlib.closing(sqlite3.connect(cookie_file)) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT host_key FROM cookies")
         rows = cursor.fetchall()
@@ -70,8 +73,9 @@ def test_canary_deployer_chrome_cookies(
     assert ".google.com" in hosts
     assert ".github.com" in hosts
 
-    stat = os.stat(cookie_file)
-    assert (stat.st_mode & 0o777) == 0o600
+    if os.name == "posix":
+        stat = os.stat(cookie_file)
+        assert (stat.st_mode & 0o777) == 0o600
 
 
 def test_canary_deployer_env_file(tmp_path: Path) -> None:
@@ -84,8 +88,9 @@ def test_canary_deployer_env_file(tmp_path: Path) -> None:
     content = env_file.read_text()
     assert "OPENAI_API_KEY" in content
 
-    stat = os.stat(env_file)
-    assert (stat.st_mode & 0o777) == 0o600
+    if os.name == "posix":
+        stat = os.stat(env_file)
+        assert (stat.st_mode & 0o777) == 0o600
 
 
 def test_canary_deployer_idempotent(
@@ -222,20 +227,22 @@ def test_canary_deployer_sandbox_fallback(
     assert CanaryDeployer.get_system_config_path(base_dir).name.endswith(".honey")
 
 
-def test_canary_deployer_rejects_symlink_targets(tmp_path: Path) -> None:
+def test_canary_deployer_rejects_symlink_targets(
+    tmp_path: Path, make_symlink: Callable[..., None]
+) -> None:
     deployer = CanaryDeployer(tmp_path)
     victim = tmp_path / "real_secret.txt"
     victim.write_text("KEEP_ME_SAFE")
 
     symlink_target = tmp_path / ".env.honey"
-    symlink_target.symlink_to(victim)
+    make_symlink(symlink_target, victim)
 
     with pytest.raises(SecurityBoundaryViolation, match="symlink"):
         deployer.deploy_env_file()
     assert victim.read_text() == "KEEP_ME_SAFE"
 
     cookie_link = tmp_path / "Cookies.honey"
-    cookie_link.symlink_to(victim)
+    make_symlink(cookie_link, victim)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(
             CanaryDeployer,
@@ -270,14 +277,17 @@ def test_aws_canary_does_not_leak_hmac_key(
     assert "DECEPTENV_HMAC_KEY" not in text
     key_file = tmp_path / ".deceptenv_hmac.key"
     assert key_file.exists()
-    assert (os.stat(key_file).st_mode & 0o777) == 0o600
+    if os.name == "posix":
+        assert (os.stat(key_file).st_mode & 0o777) == 0o600
 
 
-def test_registry_rejects_symlink_registration(tmp_path: Path) -> None:
+def test_registry_rejects_symlink_registration(
+    tmp_path: Path, make_symlink: Callable[..., None]
+) -> None:
     real = tmp_path / "real.honey"
     real.write_text("dummy")
     sym = tmp_path / "sym.honey"
-    sym.symlink_to(real)
+    make_symlink(sym, real)
 
     registry = CanaryRegistry()
     with pytest.raises(CanaryRegistryCorruption, match="symlink"):

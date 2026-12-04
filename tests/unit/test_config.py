@@ -1,7 +1,9 @@
 """Tests for deceptenv.config — validation, loading, and edge cases."""
 
 import json
+import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
@@ -170,16 +172,25 @@ def test_load_config_malformed_json(
     assert cfg.canary_directory.is_absolute()
 
 
-def test_config_rejects_recursive_system_trees_and_symlinks(tmp_path: Path) -> None:
+def test_config_rejects_recursive_system_trees_and_symlinks(
+    tmp_path: Path, make_symlink: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     with pytest.raises(ValidationError, match="Cannot use"):
         SecurityConfig(canary_directory=Path("/usr/local"))
     with pytest.raises(ValidationError, match="Cannot use"):
         SecurityConfig(canary_directory=Path("/System/Library"))
 
+    win_sys = tmp_path / "Windows"
+    win_sys.mkdir()
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setenv("SystemRoot", str(win_sys))
+    with pytest.raises(ValidationError, match="Cannot use"):
+        SecurityConfig(canary_directory=win_sys / "System32")
+
     real_dir = tmp_path / "real"
     real_dir.mkdir()
     sym_dir = tmp_path / "sym"
-    sym_dir.symlink_to(real_dir)
+    make_symlink(sym_dir, real_dir, is_dir=True)
     with pytest.raises(ValidationError, match="symlink"):
         SecurityConfig(canary_directory=sym_dir)
 
@@ -198,7 +209,7 @@ def test_config_webhook_blocks_credentials_and_metadata() -> None:
 
 
 def test_load_config_ignores_untrusted_symlink_or_non_dict(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_symlink: Any
 ) -> None:
     monkeypatch.setattr("os.getcwd", lambda: str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
@@ -207,7 +218,7 @@ def test_load_config_ignores_untrusted_symlink_or_non_dict(
     evil = tmp_path / "evil.json"
     evil.write_text('{"slack_webhook_url": "https://evil.example/hook"}')
     cfg_file = tmp_path / "deceptenv.json"
-    cfg_file.symlink_to(evil)
+    make_symlink(cfg_file, evil)
 
     cfg = load_config()
     assert cfg.slack_webhook_url is None

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -45,7 +46,7 @@ def test_parsers_scutil_and_networksetup() -> None:
 
 
 def test_find_and_launch_protected_browser(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_symlink: Any
 ) -> None:
     bad_port = launch_protected_browser(proxy_port=0, profile_base_dir=tmp_path)
     assert bad_port["success"] is False
@@ -62,13 +63,16 @@ def test_find_and_launch_protected_browser(
     sym_profile = tmp_path / "protected_browser_profile"
     sym_target = tmp_path / "real_dir"
     sym_target.mkdir()
-    sym_profile.symlink_to(sym_target)
+    make_symlink(sym_profile, sym_target, is_dir=True)
     sym_res = launch_protected_browser(proxy_port=8888, profile_base_dir=tmp_path)
     assert sym_res["success"] is False
     assert "symlinked" in sym_res["error"].lower()
 
     # Valid isolated Chrome launch captures exact proxy + user-data-dir isolation flags
-    sym_profile.unlink()
+    if os.path.islink(sym_profile) or sym_profile.is_file():
+        sym_profile.unlink()
+    elif sym_profile.is_dir():
+        sym_profile.rmdir()
     launched_cmds: list[list[str]] = []
 
     def _fake_popen(cmd: list[str], **_kwargs: Any) -> object:
@@ -102,7 +106,7 @@ def test_find_supported_browser_linux_branch(monkeypatch: pytest.MonkeyPatch) ->
 
 
 def test_macos_connect_rollback_elevated_and_restore(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_symlink: Any
 ) -> None:
     monkeypatch.setattr(sys, "platform", "darwin")
     monkeypatch.setattr(pc.shutil, "which", lambda name: f"/usr/sbin/{name}")
@@ -112,7 +116,7 @@ def test_macos_connect_rollback_elevated_and_restore(
 
     # Reject symlinked backup files cleanly
     sym_state = tmp_path / "sym_proxy.json"
-    sym_state.symlink_to(tmp_path / "missing.json")
+    make_symlink(sym_state, tmp_path / "missing.json")
     sym_mgr = SystemProxyManager(sym_state)
     sym_mgr._save_backup({"service": "Wi-Fi"})
     assert sym_mgr._load_backup() is None
@@ -298,7 +302,7 @@ def test_launch_browser_oserror_handled(
 
 
 def test_firefox_browser_detection_and_isolated_profile(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_symlink: Any
 ) -> None:
     # Detect both Chrome and Firefox via mocked Linux PATH
     monkeypatch.setattr(sys, "platform", "linux")
@@ -322,7 +326,7 @@ def test_firefox_browser_detection_and_isolated_profile(
     # Refuse symlinked user.js inside protected_firefox_profile cleanly
     fx_prof = tmp_path / "protected_firefox_profile"
     fx_prof.mkdir()
-    (fx_prof / "user.js").symlink_to(tmp_path / "outside.js")
+    make_symlink(fx_prof / "user.js", tmp_path / "outside.js")
     sym_fx = launch_protected_browser(
         proxy_port=8888, profile_base_dir=tmp_path, browser="firefox"
     )
