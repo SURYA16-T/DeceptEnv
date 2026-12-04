@@ -5,20 +5,42 @@ build-backend = "hatchling.build"
 [project]
 name = "deceptenv"
 version = "0.1.0"
-description = "High-security architecture for tripwires and threat mitigation"
+description = "Zero-privilege active deception, scheduler-level infostealer mitigation, and local privacy filter proxy"
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.9"
+authors = [
+    { name = "DeceptEnv Authors" },
+]
+keywords = [
+    "security",
+    "deception",
+    "honeypot",
+    "canary",
+    "infostealer",
+    "edr",
+    "forensics",
+    "privacy-proxy",
+]
 classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Information Technology",
+    "Intended Audience :: System Administrators",
     "License :: OSI Approved :: MIT License",
     "Operating System :: POSIX :: Linux",
     "Operating System :: MacOS :: MacOS X",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Security",
+    "Typing :: Typed",
 ]
 dependencies = [
     "psutil>=5.9.8",
@@ -30,13 +52,20 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest",
+    "pytest>=7.0",
     "pytest-cov",
     "pytest-asyncio",
     "pytest-mock",
-    "mypy",
-    "ruff"
+    "mypy>=1.10",
+    "ruff>=0.6",
+    "types-psutil",
 ]
+
+[project.urls]
+Homepage = "https://github.com/SURYA16-T/DeceptEnv"
+Repository = "https://github.com/SURYA16-T/DeceptEnv.git"
+Issues = "https://github.com/SURYA16-T/DeceptEnv/issues"
+Changelog = "https://github.com/SURYA16-T/DeceptEnv/blob/main/CHANGELOG.md"
 
 [project.scripts]
 deceptenv = "deceptenv.cli:app"
@@ -44,11 +73,35 @@ deceptenv = "deceptenv.cli:app"
 [tool.hatch.build.targets.wheel]
 packages = ["src/deceptenv"]
 
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tests",
+    "/README.md",
+    "/LICENSE",
+    "/SECURITY.md",
+    "/CHANGELOG.md",
+    "/pyproject.toml",
+]
+
 [tool.pytest.ini_options]
 minversion = "7.0"
 addopts = "-ra -q --strict-markers"
 testpaths = [
     "tests",
+]
+
+[tool.coverage.run]
+source = ["deceptenv"]
+branch = false
+
+[tool.coverage.report]
+fail_under = 75
+show_missing = true
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "if __name__ == .__main__.:",
 ]
 
 [tool.mypy]
@@ -63,7 +116,7 @@ target-version = "py39"
 
 [tool.ruff.lint]
 select = ["E", "F", "B", "S", "I"]
-ignore = ["E501", "S110", "S310", "E402", "F841"]
+ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S101", "S105", "S106", "S108", "S603", "E501"]

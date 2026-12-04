@@ -24,8 +24,8 @@ def infostealer_simulation(canary_path: str) -> None:
     try:
         with open(canary_path, "r") as f:
             _ = f.read()
-    except Exception:
-        pass  # noqa: S110
+    except OSError:
+        return
     time.sleep(5)
 
 
@@ -34,8 +34,8 @@ def negative_unrelated_file_simulation(file_path: str) -> None:
     try:
         with open(file_path, "r") as f:
             _ = f.read()
-    except Exception:
-        pass  # noqa: S110
+    except OSError:
+        return
     time.sleep(1)
 
 
@@ -90,8 +90,8 @@ async def test_end_to_end_neutralization(tmp_path: Path) -> None:
         try:
             if child_pid is not None:
                 os.kill(child_pid, signal.SIGCONT)
-        except Exception:
-            pass  # noqa: S110
+        except OSError:
+            child_pid = None
         p.terminate()
         p.join()
 
@@ -170,8 +170,8 @@ async def test_end_to_end_latency_benchmark(tmp_path: Path) -> None:
         try:
             if child_pid is not None:
                 os.kill(child_pid, signal.SIGCONT)
-        except Exception:
-            pass  # noqa: S110
+        except OSError:
+            child_pid = None
         p.terminate()
         p.join()
 
@@ -288,7 +288,7 @@ print("EXFILTRATION_SUCCEEDED", flush=True)
         if proc.poll() is None:
             try:
                 os.kill(proc.pid, signal.SIGCONT)
-            except Exception:
-                pass  # noqa: S110
+            except OSError:
+                proc.kill()
             proc.kill()
             proc.wait(timeout=2)

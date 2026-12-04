@@ -196,3 +196,15 @@ def test_darwin_tier2_skips_stopped_processes(tmp_path: Path) -> None:
                 pid = adapter.find_pid_accessing_file(canary)
                 assert pid == 55502
 
+
+def test_adapters_block_system_and_broadcast_pids() -> None:
+    for adapter in [LinuxAdapter(), DarwinAdapter()]:
+        for bad_pid in (-1, 0, 1):
+            with pytest.raises(
+                ProcessOwnershipViolation, match="invalid or system PID"
+            ):
+                adapter.freeze_pid(bad_pid)
+            with pytest.raises(
+                ProcessOwnershipViolation, match="invalid or system PID"
+            ):
+                adapter.resume_pid(bad_pid)

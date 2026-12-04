@@ -1,0 +1,1006 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>DeceptEnv | Active Deception & Threat Neutralization Console</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.ico">
+    <style nonce="{{CSP_NONCE}}">
+        :root {
+            --bg-base: #0b101b;
+            --bg-card: #111827;
+            --bg-soft: #172033;
+            --border: rgba(255, 255, 255, 0.09);
+            --green: #10b981;
+            --green-bg: rgba(16, 185, 129, 0.14);
+            --amber: #f59e0b;
+            --amber-bg: rgba(245, 158, 11, 0.14);
+            --red: #ef4444;
+            --red-bg: rgba(239, 68, 68, 0.15);
+            --cyan: #38bdf8;
+            --text: #f3f4f6;
+            --muted: #9ca3af;
+            --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            background: var(--bg-base);
+            color: var(--text);
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            line-height: 1.5;
+            padding: 1.5rem;
+        }
+        .container { max-width: 1260px; margin: 0 auto; }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 1rem;
+            padding-bottom: 1.25rem;
+            margin-bottom: 1.5rem;
+            border-bottom: 1px solid var(--border);
+        }
+        .brand { display: flex; align-items: center; gap: 0.85rem; }
+        .brand-icon {
+            width: 40px; height: 40px; border-radius: 10px;
+            background: linear-gradient(135deg, #10b981, #06b6d4);
+            display: flex; align-items: center; justify-content: center; font-size: 1.25rem;
+        }
+        .brand h1 { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.3px; }
+        .brand p { font-size: 0.8rem; color: var(--muted); }
+        .header-pills { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+        .status-pill {
+            display: inline-flex; align-items: center; gap: 0.5rem;
+            padding: 0.4rem 0.85rem; border-radius: 999px;
+            font-size: 0.78rem; font-weight: 600; border: 1px solid var(--border);
+        }
+        .status-pill.live { background: var(--green-bg); color: #34d399; border-color: rgba(16,185,129,0.35); }
+        .status-pill.paused { background: var(--amber-bg); color: #fbbf24; border-color: rgba(245,158,11,0.35); }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+        .status-pill.live .dot { animation: pulse 1.6s infinite; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+            gap: 1rem;
+            margin-bottom: 1.25rem;
+        }
+        .metric-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1rem 1.15rem;
+        }
+        .metric-label { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.6px; color: var(--muted); font-weight: 600; }
+        .metric-val { font-size: 1.75rem; font-weight: 700; font-family: var(--mono); margin: 0.25rem 0; }
+        .metric-sub { font-size: 0.78rem; color: var(--muted); }
+
+        .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.65rem;
+            margin-bottom: 1.5rem;
+        }
+        .btn {
+            background: var(--bg-soft);
+            border: 1px solid var(--border);
+            color: var(--text);
+            padding: 0.62rem 1rem;
+            border-radius: 9px;
+            font-size: 0.85rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            transition: background 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+        }
+        .btn:hover:not(:disabled) { background: #1f2b44; border-color: rgba(255,255,255,0.22); }
+        .btn:disabled { opacity: 0.55; cursor: wait; }
+        .btn-green { background: #059669; border-color: #10b981; color: #fff; }
+        .btn-green:hover:not(:disabled) { background: #047857; }
+        .btn-amber { background: var(--amber-bg); border-color: rgba(245,158,11,0.4); color: #fbbf24; }
+        .btn-red { background: var(--red-bg); border-color: rgba(239,68,68,0.35); color: #f87171; }
+        .btn-sm { padding: 0.3rem 0.65rem; font-size: 0.75rem; border-radius: 6px; }
+
+        .panel {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 1.15rem 1.25rem;
+            margin-bottom: 1.25rem;
+        }
+        .panel-head {
+            display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;
+            padding-bottom: 0.75rem; margin-bottom: 0.9rem; border-bottom: 1px solid var(--border);
+        }
+        .panel-title { font-size: 0.98rem; font-weight: 700; display: flex; align-items: center; gap: 0.45rem; }
+
+        .split { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+        @media (max-width: 920px) { .split { grid-template-columns: 1fr; } }
+
+        .badge {
+            padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.7rem;
+            font-weight: 700; letter-spacing: 0.4px; display: inline-block;
+        }
+        .b-green { background: var(--green-bg); color: #34d399; border: 1px solid rgba(16,185,129,0.3); }
+        .b-amber { background: var(--amber-bg); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); }
+        .b-red { background: var(--red-bg); color: #f87171; border: 1px solid rgba(239,68,68,0.3); }
+        .b-cyan { background: rgba(56,189,248,0.14); color: var(--cyan); border: 1px solid rgba(56,189,248,0.3); }
+
+        .audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 0.7rem; }
+        .audit-item {
+            background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px; padding: 0.75rem 0.85rem;
+        }
+        .audit-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+        .audit-name { font-size: 0.82rem; font-weight: 600; }
+        .audit-cat { font-size: 0.7rem; color: var(--cyan); margin-bottom: 0.2rem; }
+        .audit-detail { font-size: 0.76rem; color: var(--muted); }
+
+        table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        th { text-align: left; padding: 0.55rem 0.4rem; color: var(--muted); font-weight: 600; border-bottom: 1px solid var(--border); }
+        td { padding: 0.65rem 0.4rem; border-bottom: 1px solid rgba(255,255,255,0.04); vertical-align: top; }
+        .mono { font-family: var(--mono); font-size: 0.76rem; color: var(--cyan); word-break: break-all; }
+        .subpath { font-family: var(--mono); font-size: 0.72rem; color: var(--muted); word-break: break-all; }
+
+        .inc-card {
+            background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px;
+            padding: 0.85rem; margin-bottom: 0.75rem;
+        }
+        .inc-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.4rem; }
+        .inc-meta { font-size: 0.78rem; color: var(--muted); margin-bottom: 0.4rem; word-break: break-all; }
+        .lineage {
+            background: rgba(0,0,0,0.35); border-radius: 6px; padding: 0.55rem 0.7rem;
+            font-family: var(--mono); font-size: 0.73rem; color: #c4b5fd; overflow-x: auto;
+        }
+        .c-green { color: #34d399; }
+        .c-amber { color: #fbbf24; }
+        .c-cyan { color: #38bdf8; }
+        .c-purple { color: #c084fc; }
+        .c-red { color: #f87171; }
+        .inc-right { display: flex; align-items: center; gap: 0.5rem; }
+        .inc-time { font-size: 0.75rem; color: var(--muted); }
+        .empty { text-align: center; padding: 2rem 1rem; color: var(--muted); font-size: 0.85rem; }
+        .hidden { display: none !important; }
+
+        .inspect-row { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+        .text-input {
+            flex: 1 1 280px; background: var(--bg-soft); border: 1px solid var(--border);
+            color: var(--text); padding: 0.62rem 0.85rem; border-radius: 9px;
+            font-size: 0.85rem; outline: none;
+        }
+        .text-input:focus { border-color: var(--green); }
+        .code-box {
+            width: 100%; min-height: 76px; margin-top: 0.5rem; background: var(--bg-soft);
+            border: 1px solid var(--border); color: var(--text); padding: 0.6rem;
+            border-radius: 8px; font-family: var(--mono); font-size: 0.78rem;
+        }
+        details.code-details { margin-bottom: 0.8rem; font-size: 0.78rem; color: var(--muted); cursor: pointer; }
+        .inspect-summary {
+            background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px;
+            padding: 0.85rem 1rem; margin-bottom: 0.85rem;
+        }
+        .finding-row {
+            border-top: 1px solid rgba(255,255,255,0.06); padding: 0.55rem 0;
+            display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap;
+        }
+        .rule-row {
+            background: var(--bg-soft); border: 1px solid var(--border); border-radius: 9px;
+            padding: 0.7rem 0.85rem; margin-bottom: 0.55rem;
+            display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;
+        }
+        .rule-pending { border-color: rgba(245,158,11,0.55); background: rgba(245,158,11,0.08); }
+        .rule-stopped { border-color: rgba(16,185,129,0.4); }
+        .btn-group { display: flex; gap: 0.45rem; flex-wrap: wrap; align-items: center; }
+
+        .modal-backdrop {
+            position: fixed; inset: 0; background: rgba(5, 8, 15, 0.78);
+            display: flex; align-items: center; justify-content: center; padding: 1rem; z-index: 1000;
+        }
+        .modal-card {
+            max-width: 560px; width: 100%; background: var(--bg-card);
+            border: 1px solid rgba(245,158,11,0.55); border-radius: 14px; padding: 1.35rem;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.65);
+        }
+        .modal-title { font-size: 1.05rem; font-weight: 700; color: #fbbf24; margin-bottom: 0.55rem; }
+        .modal-body { font-size: 0.84rem; color: var(--text); margin-bottom: 0.9rem; }
+        .modal-list { margin: 0.5rem 0 0.75rem 1.15rem; font-size: 0.79rem; color: var(--muted); }
+        .modal-actions { display: flex; gap: 0.65rem; justify-content: flex-end; flex-wrap: wrap; }
+        .warn-note { color: #fbbf24; margin-top: 0.35rem; }
+
+        #toast {
+            position: fixed; bottom: 1.5rem; right: 1.5rem; background: #059669; color: #fff;
+            padding: 0.75rem 1.15rem; border-radius: 10px; font-size: 0.85rem; font-weight: 600;
+            box-shadow: 0 10px 24px rgba(0,0,0,0.45); opacity: 0; pointer-events: none;
+            transform: translateY(16px); transition: opacity 0.2s ease, transform 0.2s ease; z-index: 999;
+        }
+        #toast.show { opacity: 1; transform: translateY(0); }
+        #toast.error { background: #dc2626; }
+    </style>
+</head>
+<body>
+<div class="container">
+    <header>
+        <div class="brand">
+            <div class="brand-icon">🛡️</div>
+            <div>
+                <h1>DeceptEnv Threat Telemetry</h1>
+                <p>Zero-Privilege Active Deception &amp; Website/Code Protection Console</p>
+            </div>
+        </div>
+        <div class="header-pills">
+            <span class="status-pill live" id="monitor-pill"><span class="dot"></span><span id="monitor-label">LIVE MONITOR</span></span>
+            <span class="status-pill" id="platform-pill">127.0.0.1</span>
+        </div>
+    </header>
+
+    <div class="metrics-grid">
+        <div class="metric-card">
+            <div class="metric-label">Live Canary Monitor</div>
+            <div class="metric-val c-green" id="val-monitor">-</div>
+            <div class="metric-sub" id="sub-monitor">10ms nanosecond atime/mtime poll</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Armed Canaries</div>
+            <div class="metric-val" id="val-canaries">-</div>
+            <div class="metric-sub">0o600 deceptive tripwires</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Threats Neutralized</div>
+            <div class="metric-val c-cyan" id="val-threats">-</div>
+            <div class="metric-sub" id="sub-latency">Avg latency: -</div>
+        </div>
+        <div class="metric-card">
+            <div class="metric-label">Code &amp; Web Protection</div>
+            <div class="metric-val c-purple" id="val-score">-</div>
+            <div class="metric-sub" id="sub-score">Run scan to inspect posture</div>
+        </div>
+    </div>
+
+    <div class="actions">
+        <button class="btn btn-amber" id="btn-monitor-toggle">⏸ Pause Live Monitor</button>
+        <button class="btn btn-green" id="btn-scan">🔍 Scan Website &amp; Code Protections</button>
+        <button class="btn" id="btn-simulate">⚡ Run Attack Simulation</button>
+        <button class="btn" id="btn-init">🌱 Deploy Canaries</button>
+        <button class="btn btn-red" id="btn-clean">🧹 Clean Decoys</button>
+        <button class="btn" id="btn-clear">🗑 Clear Log</button>
+        <button class="btn btn-sm" id="btn-sec-perms">🔐 Network &amp; Security Permissions</button>
+    </div>
+
+    <div class="panel">
+        <div class="panel-head">
+            <div class="panel-title">🌐 Website Tracker, Location/IP Collector &amp; Auto-Blocker</div>
+            <div class="btn-group">
+                <span class="badge b-amber" id="blocker-mode-badge">ASK BEFORE STOP</span>
+                <button class="btn btn-sm" id="btn-blocker-mode">Switch to Auto-Block</button>
+                <button class="btn btn-sm" id="btn-proxy-test">🧪 Test Live Proxy Block</button>
+                <button class="btn btn-sm btn-red" id="btn-blocker-clear">Clear Rules</button>
+                <a class="btn btn-sm" href="/api/blocker/export" id="btn-export-rules">⬇ Export Rules</a>
+            </div>
+        </div>
+        <div class="inspect-summary">
+            <div class="inc-top">
+                <div><strong>Real-Time HTTP/HTTPS Filter Proxy:</strong> <span class="mono" id="proxy-addr">127.0.0.1:8888</span> <span class="badge b-green" id="proxy-badge">CHECKING</span> <span class="badge b-amber" id="sys-proxy-badge">BROWSER PROXY READY</span></div>
+                <div class="btn-group">
+                    <button class="btn btn-green btn-sm" id="btn-launch-browser">🌐 Launch Protected Chrome</button>
+                    <button class="btn btn-green btn-sm" id="btn-launch-firefox">🦊 Launch Protected Firefox</button>
+                    <button class="btn btn-sm" id="btn-sys-proxy">🔌 Connect OS Proxy</button>
+                    <span class="inc-time" id="proxy-counts">Inspected: 0 · Blocked: 0</span>
+                </div>
+            </div>
+            <div class="audit-detail" id="sys-proxy-detail">Click 'Launch Protected Chrome' or 'Launch Protected Firefox' (zero password) to browse with live STOPPED rule enforcement, or click 'Connect OS Proxy' to route Safari and apps system-wide.</div>
+        </div>
+        <div class="inspect-row">
+            <input type="text" id="inspect-url" class="text-input" placeholder="Enter website name or URL (e.g. www.example.com, example.com)" />
+            <button class="btn btn-green" id="btn-inspect">🔍 Check Website &amp; Trackers</button>
+            <button class="btn" id="btn-scan-codebase">📂 Scan Codebase Trackers</button>
+        </div>
+        <details class="code-details">
+            <summary>Optional: Paste HTML / JavaScript code to inspect for location, IP &amp; injection sinks</summary>
+            <textarea id="inspect-code" class="code-box" placeholder="Paste script/HTML snippet to check before running..."></textarea>
+        </details>
+        <div id="inspect-result" class="hidden"></div>
+        <div id="blocker-list"></div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-head">
+            <div class="panel-title">🔒 Website, Runtime &amp; Code Protection Scan</div>
+            <span class="badge b-green" id="scan-badge">CHECKING...</span>
+        </div>
+        <div class="audit-grid" id="audit-grid">
+            <div class="empty">Loading live protection posture...</div>
+        </div>
+    </div>
+
+    <div class="split">
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">🪤 Active Tripwire Canaries</div>
+                <span class="badge b-green" id="canary-badge">0 ARMED</span>
+            </div>
+            <table>
+                <thead>
+                    <tr><th>Canary Target</th><th>State</th><th>SHA-256</th></tr>
+                </thead>
+                <tbody id="canary-tbody">
+                    <tr><td colspan="3" class="empty">Loading tripwires...</td></tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">
+                <div class="panel-title">🚨 Live Threats &amp; Forensics</div>
+                <span class="badge b-red" id="incident-badge">0 EVENTS</span>
+            </div>
+            <div id="incidents-container">
+                <div class="empty">No threat reads detected. System secure.</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="toast">Ready</div>
+
+<div class="modal-backdrop hidden" id="perm-modal">
+    <div class="modal-card">
+        <div class="modal-title" id="perm-title">⚠️ Permission Required: Tracking Detected</div>
+        <div class="modal-body" id="perm-body"></div>
+        <div class="modal-actions">
+            <button class="btn" id="btn-perm-later">Dismiss</button>
+            <button class="btn" id="btn-perm-continue">▶ Continue (Allow)</button>
+            <button class="btn btn-red" id="btn-perm-stop">🛑 Stop &amp; Block Collector</button>
+        </div>
+    </div>
+</div>
+
+<div class="modal-backdrop hidden" id="sec-setup-modal">
+    <div class="modal-card">
+        <div class="modal-title">🔐 First-Run Network &amp; Security Permission</div>
+        <div class="modal-body" id="sec-setup-body"></div>
+        <div class="modal-actions">
+            <button class="btn" id="btn-sec-later">Dismiss</button>
+            <button class="btn" id="btn-sec-local">🔒 Offline / Local-Only</button>
+            <button class="btn btn-green" id="btn-sec-allow">✔ Allow Network &amp; Browser Protection</button>
+        </div>
+    </div>
+</div>
+
+<script nonce="{{CSP_NONCE}}">
+    let toastTimer = null;
+    let currentMonitorActive = false;
+    let currentAutoBlock = false;
+    let activePendingId = null;
+    let dismissedPendingIds = new Set();
+    let secModalDismissed = false;
+    let latestPermissions = null;
+    let latestSystemProxy = null;
+
+    function escapeHtml(str) {
+        if (str === null || str === undefined) return '';
+        return String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function el(tag, attrs = null, ...children) {
+        const node = document.createElement(tag);
+        if (attrs) {
+            for (const [k, v] of Object.entries(attrs)) {
+                if (v === null || v === undefined) continue;
+                if (k === 'className') node.className = String(v);
+                else node.setAttribute(k, String(v));
+            }
+        }
+        for (const child of children.flat()) {
+            if (child === null || child === undefined || child === false) continue;
+            node.appendChild(typeof child === 'string' || typeof child === 'number'
+                ? document.createTextNode(String(child))
+                : child);
+        }
+        return node;
+    }
+
+    function showToast(msg, isError = false) {
+        const toast = document.getElementById('toast');
+        toast.textContent = msg;
+        toast.className = isError ? 'show error' : 'show';
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { toast.className = ''; }, 3200);
+    }
+
+    async function apiFetch(url, options = {}) {
+        const token = sessionStorage.getItem('deceptenv_token');
+        const headers = Object.assign({}, options.headers || {});
+        if (token) headers['Authorization'] = `Bearer ${token}`;
+        let res = await fetch(url, Object.assign({}, options, { headers }));
+        if (res.status === 401) {
+            const entered = window.prompt('DeceptEnv Dashboard Bearer Token required:');
+            if (entered) {
+                sessionStorage.setItem('deceptenv_token', entered);
+                headers['Authorization'] = `Bearer ${entered}`;
+                res = await fetch(url, Object.assign({}, options, { headers }));
+            }
+        }
+        return res;
+    }
+
+    async function runAction(btn, busyLabel, url, onSuccess, bodyObj = null) {
+        const prev = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = busyLabel;
+        try {
+            const opts = { method: 'POST' };
+            if (bodyObj !== null) {
+                opts.headers = { 'Content-Type': 'application/json' };
+                opts.body = JSON.stringify(bodyObj);
+            }
+            const res = await apiFetch(url, opts);
+            const data = await res.json();
+            if (!res.ok || data.success === false) {
+                showToast(data.error || `Request failed (${res.status})`, true);
+            } else {
+                onSuccess(data);
+                await fetchStatus();
+            }
+        } catch (err) {
+            showToast(`Action error: ${err}`, true);
+        } finally {
+            btn.disabled = false;
+            if (btn.id !== 'btn-monitor-toggle' && btn.id !== 'btn-blocker-mode') btn.textContent = prev;
+        }
+    }
+
+    function openPermissionModal(entry) {
+        if (!entry || !entry.id) return;
+        activePendingId = entry.id;
+        const ips = (entry.ips && entry.ips.length) ? entry.ips.join(', ') : 'N/A';
+        const types = (entry.data_types && entry.data_types.length) ? entry.data_types.join(', ') : 'Telemetry';
+        const stepNodes = (entry.preventions && entry.preventions.length)
+            ? entry.preventions.map(p => el('li', null, p))
+            : [el('li', null, 'Block domain and restrict Location/CSP headers.')];
+        document.getElementById('perm-title').textContent = `⚠️ Ask Permission Before Stopping: ${entry.target}`;
+        document.getElementById('perm-body').replaceChildren(
+            el('div', null, el('strong', null, 'Target / Site: '), el('span', { className: 'mono' }, entry.target)),
+            el('div', null, el('strong', null, 'Resolved IP(s): '), el('span', { className: 'mono' }, ips)),
+            el('div', null, el('strong', null, 'Information Collected: '), el('span', { className: 'c-amber' }, types)),
+            el('div', null, el('strong', null, 'How to Prevent / Stop It:')),
+            el('ul', { className: 'modal-list' }, ...stepNodes),
+            el('div', null, 'Do you want DeceptEnv to ', el('strong', null, 'STOP & BLOCK'), ' this data collection or let it ', el('strong', null, 'CONTINUE'), '?'),
+        );
+        document.getElementById('perm-modal').classList.remove('hidden');
+    }
+
+    function closePermissionModal(dismiss = false) {
+        if (dismiss && activePendingId) dismissedPendingIds.add(activePendingId);
+        activePendingId = null;
+        document.getElementById('perm-modal').classList.add('hidden');
+    }
+
+    function renderInspection(report) {
+        const box = document.getElementById('inspect-result');
+        if (!report) {
+            box.classList.add('hidden');
+            return;
+        }
+        box.classList.remove('hidden');
+        const sevCls = report.risk_level === 'HIGH' ? 'b-red' : (report.risk_level === 'MEDIUM' ? 'b-amber' : 'b-green');
+        const ips = (report.resolved_ips && report.resolved_ips.length) ? report.resolved_ips.join(', ') : 'None';
+        const signalBadges = (report.collected_data_types && report.collected_data_types.length)
+            ? report.collected_data_types.flatMap(t => [el('span', { className: 'badge b-amber' }, t), ' '])
+            : [el('span', { className: 'badge b-green' }, 'No Invasive Collectors Detected')];
+        const rows = (report.findings && report.findings.length)
+            ? report.findings.map(f => {
+                const fc = f.severity === 'HIGH' ? 'b-red' : (f.severity === 'MEDIUM' ? 'b-amber' : 'b-cyan');
+                return el('div', { className: 'finding-row' },
+                    el('div', null,
+                        el('div', null, el('span', { className: `badge ${fc}` }, f.severity), ' ', el('strong', null, f.title)),
+                        el('div', { className: 'audit-detail' }, f.evidence),
+                        el('div', { className: 'subpath' }, `Prevention: ${f.prevention}`),
+                    ),
+                );
+            })
+            : [el('div', { className: 'audit-detail' }, 'Clean — no location hooks, IP lookup endpoints, or eval sinks found.')];
+
+        box.replaceChildren(
+            el('div', { className: 'inspect-summary' },
+                el('div', { className: 'inc-top' },
+                    el('div', null, el('strong', null, report.target), ' ', el('span', { className: `badge ${sevCls}` }, `${report.risk_level} RISK`)),
+                    el('div', { className: 'inc-time' }, 'IP(s): ', el('span', { className: 'mono' }, ips), ` · HTTP ${report.http_status || '-'}`),
+                ),
+                el('div', { className: 'inc-meta' }, 'Data Signals: ', ...signalBadges),
+                ...rows,
+            )
+        );
+    }
+
+    function renderBlocker(blocker) {
+        if (!blocker) return;
+        currentAutoBlock = Boolean(blocker.auto_block);
+        const modeBadge = document.getElementById('blocker-mode-badge');
+        const modeBtn = document.getElementById('btn-blocker-mode');
+        if (currentAutoBlock) {
+            modeBadge.textContent = 'AUTO-BLOCKER ON';
+            modeBadge.className = 'badge b-green';
+            if (!modeBtn.disabled) modeBtn.textContent = 'Switch to Ask-Before-Stop';
+        } else {
+            modeBadge.textContent = 'ASK BEFORE STOP';
+            modeBadge.className = 'badge b-amber';
+            if (!modeBtn.disabled) modeBtn.textContent = 'Enable Auto-Blocker';
+        }
+
+        const list = document.getElementById('blocker-list');
+        const items = [
+            ...(blocker.pending || []),
+            ...(blocker.stopped || []),
+            ...(blocker.continued || []),
+        ];
+        if (items.length === 0) {
+            list.replaceChildren(el('div', { className: 'audit-detail' }, 'No blocked or pending collectors yet. Inspect a website or codebase above.'));
+        } else {
+            list.replaceChildren(...items.map(item => {
+                const st = item.status;
+                const rowCls = st === 'PENDING_PERMISSION' ? 'rule-row rule-pending' : (st === 'STOPPED' ? 'rule-row rule-stopped' : 'rule-row');
+                const badgeCls = st === 'STOPPED' ? 'b-green' : (st === 'CONTINUED' ? 'b-cyan' : 'b-amber');
+                const ips = (item.ips && item.ips.length) ? ` · IP: ${item.ips.join(', ')}` : '';
+                const types = (item.data_types && item.data_types.length) ? item.data_types.join(', ') : 'Collector';
+                const verifyOk = item.source !== 'codebase_scan'
+                    && item.target
+                    && !String(item.target).includes('/')
+                    && !String(item.target).includes(' ');
+                const btns = st === 'PENDING_PERMISSION'
+                    ? [
+                        el('button', { className: 'btn btn-red btn-sm', 'data-decide-id': item.id, 'data-decide-act': 'stop' }, '🛑 Stop'),
+                        el('button', { className: 'btn btn-sm', 'data-decide-id': item.id, 'data-decide-act': 'continue' }, '▶ Continue'),
+                    ]
+                    : (st === 'STOPPED'
+                        ? [
+                            ...(verifyOk ? [el('button', { className: 'btn btn-sm', 'data-verify-target': item.target }, '🧪 Verify Block')] : []),
+                            el('button', { className: 'btn btn-sm', 'data-decide-id': item.id, 'data-decide-act': 'continue' }, 'Allow / Continue'),
+                        ]
+                        : [el('button', { className: 'btn btn-red btn-sm', 'data-decide-id': item.id, 'data-decide-act': 'stop' }, 'Stop & Block')]);
+                return el('div', { className: rowCls },
+                    el('div', null,
+                        el('div', null, el('strong', null, item.target), ' ', el('span', { className: `badge ${badgeCls}` }, st)),
+                        el('div', { className: 'subpath' }, `${types}${ips}`),
+                    ),
+                    el('div', { className: 'btn-group' }, ...btns),
+                );
+            }));
+        }
+
+        const pendingList = blocker.pending || [];
+        if (!currentAutoBlock && pendingList.length > 0 && !activePendingId) {
+            const nextPending = pendingList.find(p => !dismissedPendingIds.has(p.id));
+            if (nextPending) openPermissionModal(nextPending);
+        }
+    }
+
+    function renderAudit(scan) {
+        if (!scan || !Array.isArray(scan.checks)) return;
+        document.getElementById('val-score').textContent = `${scan.score_percent}%`;
+        document.getElementById('sub-score').textContent = `${scan.passed}/${scan.total} passed (${scan.timestamp})`;
+        const badge = document.getElementById('scan-badge');
+        badge.textContent = `${scan.overall} · ${scan.passed}/${scan.total}`;
+        badge.className = 'badge ' + (scan.failed > 0 ? 'b-red' : (scan.warned > 0 ? 'b-amber' : 'b-green'));
+
+        const grid = document.getElementById('audit-grid');
+        grid.replaceChildren(...scan.checks.map(c => {
+            const cls = c.status === 'PASS' ? 'b-green' : (c.status === 'WARN' ? 'b-amber' : 'b-red');
+            return el('div', { className: 'audit-item' },
+                el('div', { className: 'audit-cat' }, c.category),
+                el('div', { className: 'audit-top' },
+                    el('span', { className: 'audit-name' }, c.name),
+                    el('span', { className: `badge ${cls}` }, c.status),
+                ),
+                el('div', { className: 'audit-detail' }, c.detail),
+            );
+        }));
+    }
+
+    async function fetchStatus() {
+        try {
+            const res = await apiFetch('/api/status');
+            if (!res.ok) return;
+            const data = await res.json();
+
+            currentMonitorActive = Boolean(data.monitor_active);
+            const pill = document.getElementById('monitor-pill');
+            const mLabel = document.getElementById('monitor-label');
+            const valMon = document.getElementById('val-monitor');
+            const toggleBtn = document.getElementById('btn-monitor-toggle');
+
+            if (currentMonitorActive) {
+                pill.className = 'status-pill live';
+                mLabel.textContent = 'LIVE MONITORING';
+                valMon.textContent = 'ACTIVE';
+                valMon.className = 'metric-val c-green';
+                if (!toggleBtn.disabled) {
+                    toggleBtn.textContent = '⏸ Pause Live Monitor';
+                    toggleBtn.className = 'btn btn-amber';
+                }
+            } else {
+                pill.className = 'status-pill paused';
+                mLabel.textContent = 'MONITOR PAUSED';
+                valMon.textContent = 'PAUSED';
+                valMon.className = 'metric-val c-amber';
+                if (!toggleBtn.disabled) {
+                    toggleBtn.textContent = '▶ Start Live Monitor';
+                    toggleBtn.className = 'btn btn-green';
+                }
+            }
+
+            document.getElementById('platform-pill').textContent = `${data.platform} · ${data.system.ram_mb} MB RAM`;
+            if (currentMonitorActive) {
+                document.getElementById('sub-monitor').textContent = `Tick #${data.poll_cycles || 0} · ${data.active_sockets || 0} sockets · ${data.last_poll_time || '-'}`;
+            } else {
+                document.getElementById('sub-monitor').textContent = '10ms poll paused';
+            }
+            if (data.proxy) {
+                const pb = document.getElementById('proxy-badge');
+                pb.textContent = data.proxy.active ? 'LIVE FILTER ON' : 'PROXY OFF';
+                pb.className = 'badge ' + (data.proxy.active ? 'b-green' : 'b-amber');
+                document.getElementById('proxy-addr').textContent = `${data.proxy.host}:${data.proxy.port}`;
+                document.getElementById('proxy-counts').textContent = `Inspected: ${data.proxy.inspected} · Blocked: ${data.proxy.blocked}`;
+            }
+            if (data.system_proxy) {
+                latestSystemProxy = data.system_proxy;
+                renderSystemProxy(data.system_proxy);
+            }
+            if (data.permissions) {
+                latestPermissions = data.permissions;
+                const permBtn = document.getElementById('btn-sec-perms');
+                if (permBtn && !permBtn.disabled) {
+                    permBtn.textContent = data.permissions.configured
+                        ? (data.permissions.network_inspection ? '🔐 Permissions: Full' : '🔐 Permissions: Local-Only')
+                        : '🔐 Network & Security Permissions';
+                }
+                if (!data.permissions.configured && !secModalDismissed && !activePendingId) {
+                    openSecuritySetupModal(data.permissions, data.system_proxy);
+                }
+            }
+            const armedCount = data.canaries.filter(c => c.status === 'ARMED').length;
+            document.getElementById('val-canaries').textContent = `${armedCount} / ${data.canaries.length}`;
+            document.getElementById('val-threats').textContent = data.threats_neutralized;
+            document.getElementById('sub-latency').textContent = `Avg latency: ${data.avg_mitigation_ms}ms`;
+
+            document.getElementById('canary-badge').textContent = `${armedCount} ARMED`;
+            document.getElementById('canary-tbody').replaceChildren(...data.canaries.map(c => {
+                const stateBadge = c.status === 'ARMED'
+                    ? el('span', { className: 'badge b-green' }, `ARMED (${c.mode})`)
+                    : el('span', { className: 'badge b-red' }, 'INACTIVE');
+                return el('tr', null,
+                    el('td', null, el('div', null, el('strong', null, c.name)), el('div', { className: 'subpath' }, c.path)),
+                    el('td', null, stateBadge),
+                    el('td', null, el('span', { className: 'mono' }, c.sha256)),
+                );
+            }));
+
+            document.getElementById('incident-badge').textContent = `${data.incidents.length} EVENTS`;
+            const incBox = document.getElementById('incidents-container');
+            if (data.incidents.length === 0) {
+                incBox.replaceChildren(el('div', { className: 'empty' }, 'No threat reads detected. System secure.'));
+            } else {
+                incBox.replaceChildren(...data.incidents.map(inc => {
+                    const srcCls = inc.source === 'LIVE_MONITOR' ? 'b-red' : 'b-cyan';
+                    const termBtn = inc.can_terminate
+                        ? el('button', { className: 'btn btn-red btn-sm', 'data-kill-pid': inc.pid }, `Terminate PID ${inc.pid}`)
+                        : null;
+                    const targetLabel = (inc.count && inc.count > 1)
+                        ? `${String(inc.target)} (\u00d7${inc.count})`
+                        : String(inc.target);
+                    const metaChildren = [el('strong', null, 'Tripwire: '), targetLabel];
+                    if (inc.network_sockets && inc.network_sockets.length) {
+                        metaChildren.push(
+                            el('br'),
+                            el('strong', null, 'Open Sockets: '),
+                            inc.network_sockets.map(s => `${s.ip}:${s.port}(${s.state})`).join(', '),
+                        );
+                    }
+                    const lineageNode = (inc.lineage && inc.lineage.length)
+                        ? el('div', { className: 'lineage' },
+                            ...inc.lineage.flatMap((p, idx) => [
+                                idx > 0 ? el('br') : null,
+                                `${'\u00A0'.repeat(idx * 2)}↳ PID ${p.pid}: ${p.name} (PPID ${p.ppid})`,
+                            ]),
+                        )
+                        : null;
+                    return el('div', { className: 'inc-card' },
+                        el('div', { className: 'inc-top' },
+                            el('div', null,
+                                el('strong', { className: 'c-red' }, `PID ${inc.pid} · ${inc.status}`),
+                                ' ',
+                                el('span', { className: `badge ${srcCls}` }, inc.source || 'EVENT'),
+                            ),
+                            el('div', { className: 'inc-right' },
+                                el('span', { className: 'inc-time' }, `${inc.timestamp} (${inc.latency_ms}ms)`),
+                                termBtn,
+                            ),
+                        ),
+                        el('div', { className: 'inc-meta' }, ...metaChildren),
+                        lineageNode,
+                    );
+                }));
+            }
+
+            if (data.protection_scan) renderAudit(data.protection_scan);
+            if (data.last_inspection) renderInspection(data.last_inspection);
+            if (data.blocker) renderBlocker(data.blocker);
+        } catch (err) {
+            console.error('Status poll error:', err);
+        }
+    }
+
+    document.getElementById('btn-monitor-toggle').addEventListener('click', (e) => {
+        const url = currentMonitorActive ? '/api/monitor/stop' : '/api/monitor/start';
+        const label = currentMonitorActive ? 'Stopping...' : 'Starting...';
+        runAction(e.currentTarget, label, url, (d) => showToast(d.message || 'Monitor updated'));
+    });
+
+    document.getElementById('btn-scan').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Scanning...', '/api/scan', (d) => {
+            if (d.scan) renderAudit(d.scan);
+            showToast(`Protection Scan: ${d.scan ? d.scan.score_percent + '%' : 'Done'}`);
+        });
+    });
+
+    document.getElementById('btn-simulate').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Running...', '/api/simulate', (d) => {
+            showToast(`Simulated threat PID ${d.pid} frozen in ${d.latency_ms}ms`);
+        });
+    });
+
+    document.getElementById('btn-init').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Deploying...', '/api/init', (d) => {
+            showToast(d.message || 'Canaries deployed');
+        });
+    });
+
+    document.getElementById('btn-clean').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Cleaning...', '/api/clean', (d) => {
+            showToast(d.message || 'Decoys cleaned');
+        });
+    });
+
+    document.getElementById('btn-clear').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Clearing...', '/api/incidents/clear', (d) => {
+            showToast(d.message || 'Incident log cleared');
+        });
+    });
+
+    document.getElementById('incidents-container').addEventListener('click', (e) => {
+        const btn = e.target.closest('button[data-kill-pid]');
+        if (!btn) return;
+        const pid = btn.getAttribute('data-kill-pid');
+        runAction(btn, 'Stopping...', `/api/threats/${pid}/terminate`, (d) => {
+            showToast(d.message || `Terminated PID ${pid}`);
+        });
+    });
+
+    document.getElementById('btn-inspect').addEventListener('click', (e) => {
+        const url = document.getElementById('inspect-url').value.trim();
+        const code = document.getElementById('inspect-code').value;
+        runAction(e.currentTarget, 'Checking...', '/api/inspect', (d) => {
+            if (d.report) renderInspection(d.report);
+            if (d.blocker) renderBlocker(d.blocker);
+            if (d.decision && d.decision.action === 'PENDING_PERMISSION') {
+                dismissedPendingIds.delete(d.decision.entry.id);
+                openPermissionModal(d.decision.entry);
+                showToast('⚠️ Tracker/Collection detected — confirmation required!');
+            } else if (d.decision && d.decision.action === 'STOPPED') {
+                showToast(`🛑 Auto-Stopped ${d.decision.entry.target}`, true);
+            } else {
+                showToast(`Scanned ${d.report ? d.report.target : 'target'} cleanly.`);
+            }
+        }, { url, code });
+    });
+
+    document.getElementById('btn-scan-codebase').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Scanning Code...', '/api/inspect', (d) => {
+            if (d.blocker) renderBlocker(d.blocker);
+            showToast(d.message || 'Codebase tracker scan completed.');
+        }, { scan_codebase: true });
+    });
+
+    document.getElementById('btn-blocker-mode').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Updating...', '/api/blocker/mode', (d) => {
+            if (d.blocker) renderBlocker(d.blocker);
+            showToast(d.blocker && d.blocker.auto_block ? '⚡ Auto-Blocker Enabled' : '🛡 Ask-Before-Stop Enabled');
+        }, { auto_block: !currentAutoBlock });
+    });
+
+    document.getElementById('btn-proxy-test').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Testing...', '/api/proxy/test', (d) => {
+            showToast(
+                d.blocked
+                    ? `🛑 Blocked live (${d.target}): ${d.response}`
+                    : `Live Proxy (${d.target}): ${d.response}`,
+                !d.blocked,
+            );
+        }, {});
+    });
+
+    let currentSysProxyConnected = false;
+
+    function openSecuritySetupModal(perms, sp) {
+        const body = document.getElementById('sec-setup-body');
+        const diagText = (sp && sp.preflight_note)
+            ? sp.preflight_note
+            : 'Choose how DeceptEnv accesses outbound websites and OS network configuration on this machine.';
+        const authBadge = (sp && sp.auth_sandbox_blocked)
+            ? el('div', { className: 'subpath warn-note' }, '⚠️ Restricted terminal detected (macOS AuthorizationCreate -60008): Chrome & Firefox isolated windows still work with zero password.')
+            : null;
+        body.replaceChildren(
+            el('div', null, 'DeceptEnv requests explicit permission before fetching inspected websites or modifying OS network proxy configuration:'),
+            el('ul', { className: 'modal-list' },
+                el('li', null, el('strong', null, 'Website & DNS Inspection: '), 'Fetch inspected URLs cleanly through SSRF-pinned sockets to reveal trackers & IP collectors.'),
+                el('li', null, el('strong', null, 'Chrome & Firefox Isolated Protection: '), 'Launch sandboxed browser windows pinned to 127.0.0.1:8888 (zero password).'),
+                el('li', null, el('strong', null, 'OS Proxy Control: '), 'Optional Wi-Fi / GNOME / Windows user proxy routing with automatic backup & restore on exit.'),
+            ),
+            el('div', { className: 'subpath' }, diagText),
+            authBadge,
+        );
+        document.getElementById('sec-setup-modal').classList.remove('hidden');
+    }
+
+    function renderSystemProxy(sp) {
+        if (!sp) return;
+        currentSysProxyConnected = Boolean(sp.connected);
+        const spBadge = document.getElementById('sys-proxy-badge');
+        const spBtn = document.getElementById('btn-sys-proxy');
+        const brBtn = document.getElementById('btn-launch-browser');
+        const fxBtn = document.getElementById('btn-launch-firefox');
+        const detail = document.getElementById('sys-proxy-detail');
+        if (brBtn && !brBtn.disabled) {
+            brBtn.textContent = sp.chrome_available ? '🌐 Launch Protected Chrome' : '🌐 Protected Chrome (N/A)';
+        }
+        if (fxBtn && !fxBtn.disabled) {
+            fxBtn.textContent = sp.firefox_available ? '🦊 Launch Protected Firefox' : '🦊 Protected Firefox (Install)';
+        }
+        if (currentSysProxyConnected) {
+            spBadge.textContent = 'SYSTEM CONNECTED';
+            spBadge.className = 'badge b-green';
+            if (!spBtn.disabled) {
+                spBtn.textContent = '🔓 Disconnect OS Proxy';
+                spBtn.className = 'btn btn-amber btn-sm';
+            }
+            detail.textContent = sp.preflight_note || `OS System Proxy CONNECTED (${sp.service} -> 127.0.0.1:${sp.proxy_port}). Safari, Chrome, Firefox, and apps enforce STOPPED rules live.`;
+        } else if (sp.auth_sandbox_blocked) {
+            spBadge.textContent = 'SHELL SANDBOX (-60008)';
+            spBadge.className = 'badge b-amber';
+            if (!spBtn.disabled) {
+                spBtn.textContent = '🔌 Connect OS Proxy';
+                spBtn.className = 'btn btn-sm';
+            }
+            detail.textContent = sp.preflight_note || 'Shell sandbox blocked AuthorizationCreate (-60008); use Protected Chrome/Firefox (zero auth).';
+        } else {
+            spBadge.textContent = 'BROWSER PROXY READY';
+            spBadge.className = 'badge b-amber';
+            if (!spBtn.disabled) {
+                spBtn.textContent = '🔌 Connect OS Proxy';
+                spBtn.className = 'btn btn-sm';
+            }
+            const pacUrl = `${window.location.origin}/proxy.pac`;
+            detail.textContent = `Click 'Launch Protected Chrome' or 'Launch Protected Firefox' (zero password) for live blocking, or 'Connect OS Proxy' / PAC ${pacUrl}.`;
+        }
+    }
+
+    document.getElementById('btn-launch-browser').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Launching Chrome...', '/api/browser/launch', (d) => {
+            showToast(d.message || 'Protected Chrome launched');
+        }, { browser: 'chrome', grant_permission: true });
+    });
+
+    document.getElementById('btn-launch-firefox').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Launching Firefox...', '/api/browser/launch', (d) => {
+            showToast(d.message || 'Protected Firefox launched');
+        }, { browser: 'firefox', grant_permission: true });
+    });
+
+    document.getElementById('btn-sec-perms').addEventListener('click', () => {
+        secModalDismissed = false;
+        openSecuritySetupModal(latestPermissions, latestSystemProxy);
+    });
+
+    document.getElementById('btn-sec-later').addEventListener('click', () => {
+        secModalDismissed = true;
+        document.getElementById('sec-setup-modal').classList.add('hidden');
+    });
+
+    document.getElementById('btn-sec-local').addEventListener('click', (e) => {
+        document.getElementById('sec-setup-modal').classList.add('hidden');
+        secModalDismissed = true;
+        runAction(e.currentTarget, 'Saving...', '/api/permissions', (d) => {
+            latestPermissions = d.permissions;
+            if (d.protection_scan) renderAudit(d.protection_scan);
+            showToast('🔒 Saved Offline / Local-Only permission profile');
+        }, { network_inspection: false, system_proxy_control: false, browser_isolation: true });
+    });
+
+    document.getElementById('btn-sec-allow').addEventListener('click', (e) => {
+        document.getElementById('sec-setup-modal').classList.add('hidden');
+        secModalDismissed = true;
+        runAction(e.currentTarget, 'Saving...', '/api/permissions', (d) => {
+            latestPermissions = d.permissions;
+            if (d.protection_scan) renderAudit(d.protection_scan);
+            showToast('✔ Network & Browser Protection permissions enabled');
+        }, { network_inspection: true, system_proxy_control: true, browser_isolation: true });
+    });
+
+    document.getElementById('btn-sys-proxy').addEventListener('click', (e) => {
+        const action = currentSysProxyConnected ? 'disconnect' : 'connect';
+        const label = currentSysProxyConnected ? 'Restoring...' : 'Connecting...';
+        runAction(e.currentTarget, label, '/api/proxy/system', (d) => {
+            if (d.system_proxy) renderSystemProxy(d.system_proxy);
+            if (d.permissions) latestPermissions = d.permissions;
+            showToast(d.message || 'OS proxy updated');
+        }, { action, allow_gui_prompt: true, grant_permission: true });
+    });
+
+    document.getElementById('btn-blocker-clear').addEventListener('click', (e) => {
+        runAction(e.currentTarget, 'Clearing...', '/api/blocker/clear', (d) => {
+            if (d.blocker) renderBlocker(d.blocker);
+            showToast('Blocker rules cleared');
+        });
+    });
+
+    document.getElementById('blocker-list').addEventListener('click', (e) => {
+        const verifyBtn = e.target.closest('button[data-verify-target]');
+        if (verifyBtn) {
+            const target = verifyBtn.getAttribute('data-verify-target');
+            runAction(verifyBtn, 'Verifying...', '/api/proxy/test', (d) => {
+                showToast(
+                    d.blocked
+                        ? `🛑 Live Block Active (${d.target}): ${d.response}`
+                        : `⚠️ Not blocked (${d.target}): ${d.response}`,
+                    !d.blocked,
+                );
+            }, { host: target });
+            return;
+        }
+        const btn = e.target.closest('button[data-decide-id]');
+        if (!btn) return;
+        const id = btn.getAttribute('data-decide-id');
+        const action = btn.getAttribute('data-decide-act');
+        runAction(btn, 'Applying...', '/api/blocker/decide', (d) => {
+            if (d.blocker) renderBlocker(d.blocker);
+            showToast(action === 'stop' ? '🛑 Collector STOPPED & Blocked' : '▶ Collector Allowed (CONTINUED)');
+        }, { id, action });
+    });
+
+    document.getElementById('btn-perm-stop').addEventListener('click', (e) => {
+        if (!activePendingId) return;
+        const id = activePendingId;
+        closePermissionModal(false);
+        runAction(e.currentTarget, 'Stopping...', '/api/blocker/decide', (d) => {
+            if (d.blocker) renderBlocker(d.blocker);
+            showToast('🛑 Collector STOPPED & Blocked');
+        }, { id, action: 'stop' });
+    });
+
+    document.getElementById('btn-perm-continue').addEventListener('click', (e) => {
+        if (!activePendingId) return;
+        const id = activePendingId;
+        closePermissionModal(false);
+        runAction(e.currentTarget, 'Allowing...', '/api/blocker/decide', (d) => {
+            if (d.blocker) renderBlocker(d.blocker);
+            showToast('▶ Collector Allowed (CONTINUED)');
+        }, { id, action: 'continue' });
+    });
+
+    document.getElementById('btn-perm-later').addEventListener('click', () => {
+        closePermissionModal(true);
+    });
+
+    fetchStatus();
+    setInterval(fetchStatus, 1500);
+</script>
+</body>
+</html>

@@ -211,11 +211,14 @@ def test_canary_deployer_sandbox_fallback(
     base_dir = tmp_path / "canaries"
     base_dir.mkdir()
 
-    monkeypatch.setattr(CanaryDeployer, "_can_use_directory", staticmethod(lambda _: False))
-    assert CanaryDeployer.get_aws_credentials_path(base_dir) == base_dir / "credentials.honey"
-    assert (
-        CanaryDeployer.get_system_config_path(base_dir).parent == base_dir
+    monkeypatch.setattr(
+        CanaryDeployer, "_can_use_directory", staticmethod(lambda _: False)
     )
+    assert (
+        CanaryDeployer.get_aws_credentials_path(base_dir)
+        == base_dir / "credentials.honey"
+    )
+    assert CanaryDeployer.get_system_config_path(base_dir).parent == base_dir
     assert CanaryDeployer.get_system_config_path(base_dir).name.endswith(".honey")
 
 
@@ -234,7 +237,48 @@ def test_canary_deployer_rejects_symlink_targets(tmp_path: Path) -> None:
     cookie_link = tmp_path / "Cookies.honey"
     cookie_link.symlink_to(victim)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(CanaryDeployer, "get_chrome_cookies_path", staticmethod(lambda _: cookie_link))
+        mp.setattr(
+            CanaryDeployer,
+            "get_chrome_cookies_path",
+            staticmethod(lambda _: cookie_link),
+        )
         with pytest.raises(SecurityBoundaryViolation, match="symlink"):
             deployer.deploy_chrome_cookies()
     assert victim.read_text() == "KEEP_ME_SAFE"
+
+
+def test_canary_registry_preserves_armed_timestamps(tmp_path: Path) -> None:
+    """Registering a canary must preserve st_atime < st_mtime for APFS/relatime detection."""
+    deployer = CanaryDeployer(tmp_path)
+    env_canary = deployer.deploy_env_file()
+    registry = CanaryRegistry()
+    registry.register(env_canary)
+
+    st = os.stat(env_canary)
+    assert st.st_atime_ns < st.st_mtime_ns
+
+
+def test_aws_canary_does_not_leak_hmac_key(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    deployer = CanaryDeployer(tmp_path)
+    aws_file = deployer.deploy_aws_credentials()
+    text = aws_file.read_text()
+
+    assert "DECEPTENV_SIG=" in text
+    assert "DECEPTENV_HMAC_KEY" not in text
+    key_file = tmp_path / ".deceptenv_hmac.key"
+    assert key_file.exists()
+    assert (os.stat(key_file).st_mode & 0o777) == 0o600
+
+
+def test_registry_rejects_symlink_registration(tmp_path: Path) -> None:
+    real = tmp_path / "real.honey"
+    real.write_text("dummy")
+    sym = tmp_path / "sym.honey"
+    sym.symlink_to(real)
+
+    registry = CanaryRegistry()
+    with pytest.raises(CanaryRegistryCorruption, match="symlink"):
+        registry.register(sym)

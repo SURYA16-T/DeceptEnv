@@ -56,3 +56,38 @@ async def test_slack_notifier_error_handled(tmp_path: Path) -> None:
     with patch("urllib.request.urlopen", side_effect=OSError("Network unreachable")):
         # Should not raise exception
         await notifier.notify_incident(report, 1234, tmp_path / "credentials.honey")
+
+
+@pytest.mark.asyncio
+async def test_slack_notifier_sanitizes_mrkdwn_injection(tmp_path: Path) -> None:
+    import json
+
+    config = SecurityConfig(
+        canary_directory=tmp_path,
+        slack_webhook_url="https://hooks.slack.com/services/T/B/X",
+    )
+    notifier = SlackNotifier(config)
+    report = ForensicReport(
+        lineage=[
+            ProcessInfo(
+                pid=999,
+                ppid=1,
+                name="bad`<@channel>`",
+                cmdline=["./evil", "```<https://phish.example|Click>```"],
+            )
+        ]
+    )
+
+    captured_payloads = []
+
+    def capture_post(payload: dict) -> None:
+        captured_payloads.append(payload)
+
+    with patch.object(notifier, "_sync_post", side_effect=capture_post):
+        await notifier.notify_incident(report, 999, tmp_path / ".env.honey")
+
+    assert len(captured_payloads) == 1
+    serialized = json.dumps(captured_payloads[0])
+    assert "<https://phish.example" not in serialized
+    assert "<@channel>" not in serialized
+    assert "&lt;" in serialized

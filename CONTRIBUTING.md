@@ -37,10 +37,10 @@ make test-cov
 
 ### Minimum Standards
 
-- **Ruff**: Zero lint warnings
+- **Ruff**: Zero lint warnings (`E`, `F`, `B`, `S`, `I` enforced; formatted cleanly with `ruff format`)
 - **Mypy**: Strict mode, zero errors
 - **Tests**: All existing tests must pass; new features must include tests
-- **Coverage**: Aim for ≥60% overall coverage
+- **Coverage**: Aim for ≥75% overall coverage (enforced in CI)
 
 ## Code Style
 
@@ -69,7 +69,7 @@ Since DeceptEnv is a security tool, extra care is required:
 
 ## Reporting Security Issues
 
-If you discover a security vulnerability, please **do not** open a public issue. Instead, email the maintainers directly with details of the vulnerability.
+If you discover a security vulnerability, please **do not** open a public issue. Follow the coordinated disclosure process documented in [SECURITY.md](SECURITY.md).
 
 ## License
 

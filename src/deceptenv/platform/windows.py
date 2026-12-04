@@ -2,12 +2,10 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import os
 import platform
 from ctypes import wintypes
 from pathlib import Path
 
-from deceptenv.config import load_config
 from deceptenv.exceptions import ProcessOwnershipViolation
 
 from .base import PlatformAdapter
@@ -69,30 +67,13 @@ class RM_PROCESS_INFO(ctypes.Structure):
 class WindowsAdapter(PlatformAdapter):
     """Windows specific OS primitives."""
 
-    def get_target_canary_paths(self) -> dict[str, Path]:
-        from deceptenv.canary.deployer import CanaryDeployer
-
-        config = load_config()
-        return {
-            "aws_credentials": CanaryDeployer.get_aws_credentials_path(
-                config.canary_directory
-            ),
-            "chrome_cookies": CanaryDeployer.get_chrome_cookies_path(
-                config.canary_directory
-            ),
-            "system_config": CanaryDeployer.get_system_config_path(
-                config.canary_directory
-            ),
-            "env_file": CanaryDeployer.get_env_file_path(config.canary_directory),
-        }
-
     def _get_current_user_sid(self) -> str:
         if kernel32 and advapi32:
             return str(self.get_process_owner(kernel32.GetCurrentProcessId()))
         return ""
 
     def get_process_owner(self, pid: int) -> int | str:
-        if not kernel32 or not advapi32:
+        if pid <= 0 or not kernel32 or not advapi32:
             return ""
 
         hProcess = kernel32.OpenProcess(PROCESS_QUERY_INFORMATION, False, pid)
@@ -185,57 +166,33 @@ class WindowsAdapter(PlatformAdapter):
                     )
 
                     if err == ERROR_SUCCESS and nProcInfo.value > 0:
-                        pid = process_info_array[0].Process.dwProcessId
                         current_sid = self._get_current_user_sid()
-                        if self.get_process_owner(int(pid)) == current_sid:
-                            return int(pid)
+                        if current_sid:
+                            for i in range(nProcInfo.value):
+                                pid = int(process_info_array[i].Process.dwProcessId)
+                                if (
+                                    pid > 0
+                                    and self.get_process_owner(pid) == current_sid
+                                ):
+                                    return pid
         finally:
             rstrtmgr.RmEndSession(session_handle)
 
-        # TIER 2: Heuristic Fallback for short-lived access
-        import time
-
-        import psutil
-
-        best_pid = None
-        highest_time = 0.0
-        current_time = time.time()
-
+        # TIER 2: Shared heuristic fallback for short-lived access
         current_sid = self._get_current_user_sid()
-        excluded_pids = {os.getpid(), os.getppid(), *self.get_process_lineage(os.getpid())}
-        for p in psutil.process_iter(["pid", "create_time", "status"]):
-            try:
-                pid = int(p.info.get("pid") or 0)
-                create_time = p.info.get("create_time")
-                status = p.info.get("status")
-
-                if not pid or not create_time:
-                    continue
-
-                if status in (psutil.STATUS_STOPPED, psutil.STATUS_ZOMBIE):
-                    continue
-
-                if (
-                    self.get_process_owner(pid) == current_sid
-                    and pid not in excluded_pids
-                ):
-                    # If spawned within the last 5 seconds (fast-close evasion window)
-                    if current_time - create_time < 5.0:
-                        if create_time > highest_time:
-                            highest_time = create_time
-                            best_pid = pid
-            except (psutil.NoSuchProcess, psutil.AccessDenied, OSError):
-                pass
-
-        if best_pid:
-            return best_pid
-
-        return None
+        if not current_sid:
+            return None
+        return self._find_recent_user_pid(
+            current_owner=current_sid,
+            owner_lookup=self.get_process_owner,
+            min_pid=1,
+        )
 
     def _verify_ownership(self, pid: int) -> None:
+        self._validate_target_pid(pid)
         current_sid = self._get_current_user_sid()
         owner = self.get_process_owner(pid)
-        if owner != current_sid:
+        if not current_sid or owner != current_sid:
             raise ProcessOwnershipViolation(
                 f"PID {pid} is owned by SID {owner}, not {current_sid}."
             )

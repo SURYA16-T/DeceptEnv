@@ -19,11 +19,37 @@ Because infostealers execute under normal user permissions using standard file r
 Activate your virtual environment (`.venv/bin/activate` on macOS/Linux or `.venv\Scripts\Activate.ps1` on Windows) and use the `deceptenv` CLI:
 
 - **`deceptenv --help`** — Display command options.
+- **`deceptenv --version`** — Display installed DeceptEnv version.
 - **`deceptenv init`** — Deploy armed synthetic canaries (`credentials.honey`, `Cookies.honey`, `.env.honey`, and system config decoy).
 - **`deceptenv list-canaries`** — Display active canary paths and status.
 - **`deceptenv run`** — Start the live terminal telemetry console and active mitigation monitor.
-- **`deceptenv dashboard`** — Start the interactive Web Telemetry Console on `http://127.0.0.1:8080`.
-- **`deceptenv clean`** — Unlink all deployed `.honey` decoy files.
+- **`deceptenv dashboard [--port 8080] [--proxy-port 8888] [--system-proxy]`** — Start the Web Telemetry Console (`http://127.0.0.1:8080`, health probe at `/healthz`, dynamic PAC at `/proxy.pac`) and Real-Time HTTP/HTTPS Filter Proxy (`127.0.0.1:8888`). Passing `--system-proxy` automatically connects the OS network proxy on startup and restores it cleanly on exit.
+- **`deceptenv protect-chrome` / `deceptenv protect-firefox`** — Launch an isolated Chrome/Chromium (`--proxy-server` + `--user-data-dir`) or Firefox (`-no-remote -profile` with `user.js` manual proxy + `network.trr.mode=5`) window routed strictly through `127.0.0.1:8888` with zero password or `-60008` admin dialog.
+- **`deceptenv connect-proxy` / `deceptenv unproxy`** — Prompt for network permission first, then connect or restore OS-wide HTTP/HTTPS proxy settings across macOS (`networksetup` + `launchctl` with `-60008` sandbox detection and backup/restore), Windows (`HKCU Internet Settings`), or Linux GNOME (`gsettings`).
+- **`deceptenv doctor`** — Run preflight network, browser (`Chrome`/`Firefox`), macOS `AuthorizationCreate -60008`, permission consent, and canary directory checks.
+- **`deceptenv clean`** — Unlink all deployed `.honey` decoy files and restore any backed-up OS proxy state.
+
+### Real-Time Browser Filtering & OS Proxy Enforcement (`127.0.0.1:8888`)
+
+Because DeceptEnv runs unprivileged without kernel kexts or root MITM CA certificates, `STOPPED` domain and tracker rules take effect live across browsers through three built-in modes (and asks first-run network & security permission before mutating OS settings or performing outbound URL scans):
+
+```bash
+# Option 1 (Zero password, immune to terminal -60008 sandbox):
+deceptenv protect-chrome
+deceptenv protect-firefox
+# Or click "Launch Protected Chrome" / "Launch Protected Firefox" inside the Web Dashboard
+
+# Option 2 (OS-wide Safari, Chrome, Firefox, and apps): Connect OS proxy with backup/restore
+deceptenv connect-proxy    # run from macOS Terminal.app if an IDE shell blocks AuthorizationCreate (-60008)
+deceptenv unproxy
+
+# Check permissions, browsers & -60008 status anytime:
+deceptenv doctor
+
+# Option 3 (CLI & local scripts):
+export HTTP_PROXY="http://127.0.0.1:8888"
+export HTTPS_PROXY="http://127.0.0.1:8888"
+```
 
 ### Sandboxed Attack Simulation Proof
 

@@ -1,14 +1,24 @@
 import asyncio
 import json
 import logging
+import ssl
 import urllib.request
 from pathlib import Path
 from typing import Any, Optional
+from urllib.parse import urlparse
 
 from deceptenv.config import SecurityConfig
 from deceptenv.engine.forensics import ForensicReport
 
 logger = logging.getLogger(__name__)
+
+
+def _sanitize_mrkdwn(text: str, max_len: int = 500) -> str:
+    """Neutralize control chars, mrkdwn link spoofing, and code-block escapes."""
+    clean = "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in text)
+    clean = clean.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    clean = clean.replace("`", "'")
+    return clean[:max_len]
 
 
 class SlackNotifier:
@@ -19,6 +29,11 @@ class SlackNotifier:
         if not self.webhook_url:
             return
 
+        parsed = urlparse(self.webhook_url)
+        if parsed.scheme != "https" or not parsed.netloc:
+            logger.error("Refusing Slack dispatch to non-HTTPS webhook URL.")
+            return
+
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(  # noqa: S310
             self.webhook_url,
@@ -27,8 +42,10 @@ class SlackNotifier:
             method="POST",
         )
 
+        ssl_ctx = ssl.create_default_context()
+        ssl_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         try:
-            with urllib.request.urlopen(req, timeout=5) as response:  # noqa: S310
+            with urllib.request.urlopen(req, timeout=5, context=ssl_ctx) as response:  # noqa: S310
                 if response.status not in (200, 201, 204):
                     logger.error(f"Slack webhook failed with status {response.status}")
         except Exception as e:
@@ -38,7 +55,7 @@ class SlackNotifier:
         self, report: ForensicReport, pid: int, tripwire: Path
     ) -> None:
         """
-        Construct a Slack Block Kit payload and dispatch it in a separate thread.
+        Construct a sanitized Slack Block Kit payload and dispatch it asynchronously.
         """
         if not self.webhook_url:
             return
@@ -46,9 +63,14 @@ class SlackNotifier:
         import os
 
         uid = os.getuid() if hasattr(os, "getuid") else "N/A"
-        binary_path = report.lineage[0].name if report.lineage else "Unknown"
+        binary_path = _sanitize_mrkdwn(
+            report.lineage[0].name if report.lineage else "Unknown", max_len=128
+        )
         cmdline: list[str] = report.lineage[0].cmdline if report.lineage else []
-        cmdline_str = " ".join(cmdline) if cmdline else "Unknown"
+        cmdline_str = _sanitize_mrkdwn(
+            " ".join(cmdline) if cmdline else "Unknown", max_len=500
+        )
+        tripwire_str = _sanitize_mrkdwn(str(tripwire), max_len=300)
 
         payload = {
             "blocks": [
@@ -63,7 +85,7 @@ class SlackNotifier:
                 {
                     "type": "section",
                     "fields": [
-                        {"type": "mrkdwn", "text": f"*Offending PID:*\n{pid}"},
+                        {"type": "mrkdwn", "text": f"*Offending PID:*\n{int(pid)}"},
                         {"type": "mrkdwn", "text": f"*User UID:*\n{uid}"},
                     ],
                 },
@@ -71,7 +93,7 @@ class SlackNotifier:
                     "type": "section",
                     "fields": [
                         {"type": "mrkdwn", "text": f"*Binary Path:*\n`{binary_path}`"},
-                        {"type": "mrkdwn", "text": f"*Tripwire:*\n`{tripwire}`"},
+                        {"type": "mrkdwn", "text": f"*Tripwire:*\n`{tripwire_str}`"},
                     ],
                 },
                 {
@@ -91,5 +113,4 @@ class SlackNotifier:
             ]
         }
 
-        # Dispatch off the main async loop
         await asyncio.to_thread(self._sync_post, payload)

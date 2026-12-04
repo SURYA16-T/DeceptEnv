@@ -4,11 +4,16 @@ import hmac
 import os
 import secrets
 import sqlite3
+import stat
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from deceptenv.exceptions import SecurityBoundaryViolation
+from deceptenv.exceptions import CanaryRegistryCorruption, SecurityBoundaryViolation
+
+if TYPE_CHECKING:
+    from deceptenv.canary.registry import CanaryRegistry
 
 
 class CanaryDeployer:
@@ -27,18 +32,44 @@ class CanaryDeployer:
         try:
             check = target_dir
             while not check.exists():
-                if check == check.parent:
+                if check.is_symlink() or check == check.parent:
                     return False
                 check = check.parent
-            return os.access(check, os.W_OK)
+            return not check.is_symlink() and os.access(check, os.W_OK)
         except OSError:
             return False
+
+    @staticmethod
+    def _validate_target_safety(path: Path) -> None:
+        """Reject symlinks and multi-hardlink targets to defeat link-based file overwrites."""
+        if path.is_symlink():
+            raise SecurityBoundaryViolation(
+                f"Refusing to write canary through symlink: {path}"
+            )
+        if path.parent.is_symlink():
+            raise SecurityBoundaryViolation(
+                f"Refusing to write canary under symlinked parent: {path.parent}"
+            )
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode):
+                raise SecurityBoundaryViolation(
+                    f"Refusing non-regular canary target: {path}"
+                )
+            if st.st_nlink > 1:
+                raise SecurityBoundaryViolation(
+                    f"Refusing hardlinked canary target (nlink={st.st_nlink}): {path}"
+                )
+        except FileNotFoundError:
+            pass
 
     @staticmethod
     def get_aws_credentials_path(base_dir: Path | None = None) -> Path:
         """Return the target path for synthetic AWS credentials."""
         aws_path = Path.home() / ".aws" / "credentials.honey"
-        if base_dir is not None and not CanaryDeployer._can_use_directory(aws_path.parent):
+        if base_dir is not None and not CanaryDeployer._can_use_directory(
+            aws_path.parent
+        ):
             return base_dir / "credentials.honey"
         return aws_path
 
@@ -65,7 +96,11 @@ class CanaryDeployer:
             chrome_dir = Path.home() / ".config" / "google-chrome" / "Default"
 
         try:
-            chrome_writable = chrome_dir.exists() and os.access(chrome_dir, os.W_OK)
+            chrome_writable = (
+                chrome_dir.exists()
+                and not chrome_dir.is_symlink()
+                and os.access(chrome_dir, os.W_OK)
+            )
         except OSError:
             chrome_writable = False
 
@@ -93,7 +128,9 @@ class CanaryDeployer:
         else:
             sys_path = Path.home() / ".config" / "deceptenv" / "system.conf.honey"
 
-        if base_dir is not None and not CanaryDeployer._can_use_directory(sys_path.parent):
+        if base_dir is not None and not CanaryDeployer._can_use_directory(
+            sys_path.parent
+        ):
             return base_dir / sys_path.name
         return sys_path
 
@@ -106,17 +143,17 @@ class CanaryDeployer:
     def _arm_canary_timestamps(target_path: Path) -> None:
         """Ensure st_atime < st_mtime so APFS/relatime always updates st_atime on first read."""
         try:
-            st = os.stat(target_path)
-            os.utime(target_path, (st.st_mtime - 10.0, st.st_mtime))
+            if target_path.is_symlink():
+                return
+            st = os.lstat(target_path)
+            atime_ns = max(0, st.st_mtime_ns - 10_000_000_000)
+            os.utime(target_path, ns=(atime_ns, st.st_mtime_ns))
         except OSError:
             pass
 
     def _safe_write(self, target_path: Path, content: bytes) -> Path:
-        """Safely write a file ensuring no overwrites of non-canary files, symlink rejection, and strict permissions."""
-        if target_path.is_symlink():
-            raise SecurityBoundaryViolation(
-                f"Refusing to write canary through symlink: {target_path}"
-            )
+        """Atomically write canary bytes via private 0o600 temp file, blocking symlinks and hardlinks."""
+        self._validate_target_safety(target_path)
 
         final_path = target_path
         try:
@@ -124,39 +161,37 @@ class CanaryDeployer:
                 final_path = final_path.with_name(final_path.name + ".honey")
             final_path.parent.mkdir(parents=True, exist_ok=True)
         except OSError:
-            # Fallback to configured base_dir if system directory access is denied
             final_path = self.base_dir / (
-                final_path.name if final_path.name.endswith(".honey") else final_path.name + ".honey"
+                final_path.name
+                if final_path.name.endswith(".honey")
+                else final_path.name + ".honey"
             )
-            if final_path.is_symlink():
+            if not final_path.resolve().is_relative_to(self.base_dir.resolve()):
                 raise SecurityBoundaryViolation(
-                    f"Refusing to write canary through symlink: {final_path}"
+                    f"Fallback canary escaped base directory: {final_path}"
                 ) from None
             final_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if final_path.is_symlink():
-            raise SecurityBoundaryViolation(
-                f"Refusing to overwrite symlink canary target: {final_path}"
-            )
+        self._validate_target_safety(final_path)
 
-        if final_path.exists():
-            # If the canary already exists, safely overwrite in place
-            with open(final_path, "wb") as f:
-                f.write(content)
-        else:
-            # Open with O_CREAT | O_EXCL to prevent race conditions on creation
+        with tempfile.NamedTemporaryFile(
+            dir=final_path.parent, prefix=".tmp_canary_", delete=False
+        ) as tf:
+            tmp_path = Path(tf.name)
             try:
-                with open(final_path, "xb") as f:
-                    f.write(content)
-            except FileExistsError:
-                if final_path.is_symlink():
-                    raise SecurityBoundaryViolation(
-                        f"Refusing to overwrite symlink canary target: {final_path}"
-                    ) from None
-                with open(final_path, "wb") as f:
-                    f.write(content)
+                os.chmod(tmp_path, 0o600)
+            except OSError:
+                pass
+            tf.write(content)
+            tf.flush()
 
-        # Set restrictive permissions (600) and arm atime < mtime
+        try:
+            self._validate_target_safety(final_path)
+            os.replace(tmp_path, final_path)
+        finally:
+            if tmp_path.exists():
+                tmp_path.unlink(missing_ok=True)
+
         try:
             os.chmod(final_path, 0o600)
         except OSError:
@@ -164,41 +199,69 @@ class CanaryDeployer:
         self._arm_canary_timestamps(final_path)
         return final_path
 
-    def _get_deploy_key(self) -> bytes:
-        """Return a persistent HMAC key, creating one on first use."""
-        key_path = self.base_dir / ".deceptenv_hmac.key"
+    def _read_regular_key_bytes(self, key_path: Path) -> bytes | None:
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
         try:
-            if key_path.exists():
-                return key_path.read_bytes()
+            fd = os.open(key_path, flags)
         except OSError:
-            pass
+            return None
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+                return None
+            if os.name == "posix" and st.st_uid != os.getuid():
+                return None
+            with os.fdopen(fd, "rb") as f:
+                fd = -1
+                data = f.read(64)
+                return data if len(data) == 32 else None
+        except OSError:
+            return None
+        finally:
+            if fd >= 0:
+                os.close(fd)
+
+    def _get_deploy_key(self) -> bytes:
+        """Return a persistent 0o600 HMAC key, creating one atomically with O_EXCL | O_NOFOLLOW."""
+        key_path = self.base_dir / ".deceptenv_hmac.key"
+        if key_path.is_symlink():
+            raise SecurityBoundaryViolation(
+                f"Refusing HMAC key file through symlink: {key_path}"
+            )
+        existing = self._read_regular_key_bytes(key_path)
+        if existing is not None:
+            return existing
+
         key = secrets.token_bytes(32)
         try:
             key_path.parent.mkdir(parents=True, exist_ok=True)
-            key_path.write_bytes(key)
-            os.chmod(key_path, 0o600)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+            try:
+                fd = os.open(key_path, flags, 0o600)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(key)
+            except FileExistsError:
+                existing_after = self._read_regular_key_bytes(key_path)
+                if existing_after is not None:
+                    return existing_after
         except OSError:
             pass
         return key
 
     def deploy_aws_credentials(self) -> Path:
-        """Create a synthetic AWS credentials file."""
+        """Create a synthetic AWS credentials file tagged with an HMAC signature (key kept external)."""
         target_path = self.get_aws_credentials_path(self.base_dir)
 
         access_key = f"AKIA{secrets.token_hex(8).upper()}"
         secret_key = secrets.token_hex(20)
 
-        # Use persistent per-deployment HMAC key for verification
         hmac_key = self._get_deploy_key()
-        signature = hmac.new(
-            hmac_key, access_key.encode(), "sha256"
-        ).hexdigest()
+        signature = hmac.new(hmac_key, access_key.encode(), "sha256").hexdigest()
 
         content = f"""[default]
 aws_access_key_id = {access_key}
 aws_secret_access_key = {secret_key}
 # DECEPTENV_SIG={signature}
-# DECEPTENV_HMAC_KEY={hmac_key.hex()}
 """
         return self._safe_write(target_path, content.encode())
 
@@ -220,15 +283,9 @@ STRIPE_SECRET_KEY=sk_live_{secrets.token_hex(24)}
     def deploy_chrome_cookies(self) -> Path:
         """Create a plausible SQLite database mimicking Chrome cookies atomically with 0o600 permissions."""
         target_path = self.get_chrome_cookies_path(self.base_dir)
-        if target_path.is_symlink():
-            raise SecurityBoundaryViolation(
-                f"Refusing to write canary through symlink: {target_path}"
-            )
+        self._validate_target_safety(target_path)
 
-        # If the target directory does not exist and base_dir was used, verify security boundary
-        if self.base_dir.resolve() in target_path.resolve().parents:
-            pass
-        else:
+        if self.base_dir.resolve() not in target_path.resolve().parents:
             try:
                 parent_exists = target_path.parent.exists()
             except OSError:
@@ -249,12 +306,8 @@ STRIPE_SECRET_KEY=sk_live_{secrets.token_hex(24)}
             final_path = self.base_dir / "Cookies.honey"
             final_path.parent.mkdir(parents=True, exist_ok=True)
 
-        if final_path.is_symlink():
-            raise SecurityBoundaryViolation(
-                f"Refusing to overwrite symlink canary target: {final_path}"
-            )
+        self._validate_target_safety(final_path)
 
-        # Populate SQLite DB in a private 0o600 temp file inside target directory, then swap atomically
         with tempfile.NamedTemporaryFile(
             dir=final_path.parent, prefix=".tmp_cookies_", suffix=".db", delete=False
         ) as tf:
@@ -309,6 +362,7 @@ STRIPE_SECRET_KEY=sk_live_{secrets.token_hex(24)}
                         (domain, encrypted_blob),
                     )
                 conn.commit()
+            self._validate_target_safety(final_path)
             os.replace(tmp_db_path, final_path)
         finally:
             if tmp_db_path.exists():
@@ -344,3 +398,89 @@ SSH_AGENT_TOKEN=ssh_{secrets.token_hex(16)}
 """
 
         return self._safe_write(target_path, content.encode())
+
+
+def _safe_is_regular_file(path: Path) -> bool:
+    try:
+        return not path.is_symlink() and path.is_file()
+    except OSError:
+        return False
+
+
+def _safe_glob_files(base: Path, pattern: str) -> list[Path]:
+    try:
+        if base.is_symlink() or not base.exists():
+            return []
+        return [p for p in base.glob(pattern) if _safe_is_regular_file(p)]
+    except OSError:
+        return []
+
+
+def _safe_rglob_files(base: Path, pattern: str) -> list[Path]:
+    try:
+        if base.is_symlink() or not base.exists():
+            return []
+        return [p for p in base.rglob(pattern) if _safe_is_regular_file(p)]
+    except OSError:
+        return []
+
+
+def discover_canary_paths(base_dir: Path) -> list[Path]:
+    """Return deduplicated active non-symlink canary files across workspace and OS targets."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add_if_new(path: Path) -> None:
+        if _safe_is_regular_file(path) and path not in seen:
+            seen.add(path)
+            found.append(path)
+
+    for path in _safe_rglob_files(base_dir, "*.honey"):
+        _add_if_new(path)
+
+    aws_path = CanaryDeployer.get_aws_credentials_path(base_dir)
+    for path in _safe_glob_files(aws_path.parent, "credentials.honey"):
+        _add_if_new(path)
+
+    chrome_path = CanaryDeployer.get_chrome_cookies_path(base_dir)
+    for path in _safe_glob_files(chrome_path.parent, "Cookies.honey"):
+        _add_if_new(path)
+
+    sys_path = CanaryDeployer.get_system_config_path(base_dir)
+    _add_if_new(sys_path)
+    return found
+
+
+def deploy_all_canaries(
+    base_dir: Path, registry: CanaryRegistry | None = None
+) -> list[tuple[str, Path]]:
+    """Deploy all four synthetic canary types and optionally register them safely."""
+    deployer = CanaryDeployer(base_dir)
+    steps: tuple[tuple[str, Path], ...] = (
+        ("AWS Canary", deployer.deploy_aws_credentials()),
+        ("Chrome Canary", deployer.deploy_chrome_cookies()),
+        (".env Canary", deployer.deploy_env_file()),
+        ("System Config Canary", deployer.deploy_system_config()),
+    )
+    if registry is not None:
+        for _, path in steps:
+            try:
+                registry.register(path)
+            except (CanaryRegistryCorruption, OSError):
+                continue
+    return list(steps)
+
+
+def clean_all_canaries(base_dir: Path) -> int:
+    """Safely unlink all active synthetic .honey canary files across workspace and OS targets."""
+    cleaned = 0
+    for path in discover_canary_paths(base_dir):
+        if not path.name.endswith(".honey"):
+            continue
+        try:
+            if not path.is_symlink():
+                path.unlink(missing_ok=True)
+                cleaned += 1
+        except OSError:
+            continue
+    return cleaned

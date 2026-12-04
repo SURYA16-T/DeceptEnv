@@ -67,10 +67,15 @@ venv.bak/
 .vscode/
 .DS_Store
 
-# Honeypot test artifacts
+# Honeypot test & runtime state artifacts
 .deceptenv_canaries/
 .deceptenv_test_canaries/
 dummy_target/
+.deceptenv_blocker.json
+.deceptenv_sys_proxy.json
+.deceptenv_permissions.json
+protected_browser_profile/
+protected_firefox_profile/
 
 # Scratch / temporary test files
 scratch/

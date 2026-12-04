@@ -167,7 +167,9 @@ async def test_mitigator_blocks_ancestor_pid() -> None:
     config = SecurityConfig(canary_directory=Path("/tmp"))
     forensics = ForensicsExtractor(config)
     mitigator = ThreatMitigator(forensics)
-    with patch.object(mitigator.platform, "get_process_lineage", return_value=[4242, 1]):
+    with patch.object(
+        mitigator.platform, "get_process_lineage", return_value=[4242, 1]
+    ):
         assert await mitigator.freeze_threat(4242) is None
 
 
@@ -199,7 +201,9 @@ def test_forensics_capture_snapshot_extracts_iocs(tmp_path: Path) -> None:
                 with patch("os.path.exists", return_value=True):
                     original_open = open
 
-                    def mock_open(path: str, mode: str = "r", *a: Any, **kw: Any) -> Any:
+                    def mock_open(
+                        path: str, mode: str = "r", *a: Any, **kw: Any
+                    ) -> Any:
                         if str(path).endswith("/maps"):
                             return original_open(maps_file, mode, *a, **kw)
                         if str(path).endswith("/mem"):
@@ -212,3 +216,35 @@ def test_forensics_capture_snapshot_extracts_iocs(tmp_path: Path) -> None:
     assert "https://evil-c2.example/exfil?id=1" in report.extracted_urls
     assert "192.168.100.55" in report.extracted_ips
     assert b64_sample.decode("ascii") in report.extracted_base64
+
+
+def test_monitor_respects_registry_scope(tmp_path: Path) -> None:
+    """CanaryMonitor defaults to isolated registry scope unless include_platform_targets=True."""
+    registry = CanaryRegistry()
+    isolated = tmp_path / "custom.honey"
+    isolated.write_text("secret")
+    registry.register(isolated)
+
+    monitor = CanaryMonitor(tmp_path, registry)
+    assert monitor.canary_paths == [isolated.resolve()]
+
+
+@pytest.mark.asyncio
+async def test_mitigator_respects_mitigation_disabled(tmp_path: Path) -> None:
+    """When mitigation_enabled=False, forensics runs without suspending the PID."""
+    config = SecurityConfig(canary_directory=tmp_path, mitigation_enabled=False)
+    forensics = ForensicsExtractor(config)
+    mitigator = ThreatMitigator(forensics)
+
+    current_owner = (
+        mitigator.platform._get_current_user_sid()
+        if os.name == "nt" and hasattr(mitigator.platform, "_get_current_user_sid")
+        else (os.getuid() if hasattr(os, "getuid") else 1000)
+    )
+    with patch.object(
+        mitigator.platform, "get_process_owner", return_value=current_owner
+    ):
+        with patch.object(mitigator.platform, "freeze_pid") as mock_freeze:
+            report = await mitigator.freeze_threat(99999)
+            assert report is not None
+            mock_freeze.assert_not_called()

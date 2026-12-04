@@ -39,7 +39,9 @@ async def run_simulation() -> None:
         mitigator = ThreatMitigator(forensics)
         monitor = CanaryMonitor(canary_dir, registry)
 
-        print(f"[*] Deployed sandbox canary: {env_path} (mode={mode_oct}, sha256={str(meta['hash'])[:16]}...)")
+        print(
+            f"[*] Deployed sandbox canary: {env_path} (mode={mode_oct}, sha256={str(meta['hash'])[:16]}...)"
+        )
 
         events: list[Tuple[int, Path, Optional[ForensicReport], float]] = []
 
@@ -98,15 +100,23 @@ if __name__ == "__main__":
 
             proc_state = psutil.Process(proc.pid).status()
             assert proc_state == psutil.STATUS_STOPPED
-            print(f"[*] Monitor intercepted read on {tripped_path.name} -> froze PID {pid}")
-            print(f"[+] Scheduler State Verified: PID {pid} status='{proc_state}' (SIGSTOP)")
-            print(f"[+] Mitigation Freeze Latency: {freeze_ms:.2f}ms (E2E spawn->frozen: {e2e_ms:.2f}ms)")
+            print(
+                f"[*] Monitor intercepted read on {tripped_path.name} -> froze PID {pid}"
+            )
+            print(
+                f"[+] Scheduler State Verified: PID {pid} status='{proc_state}' (SIGSTOP)"
+            )
+            print(
+                f"[+] Mitigation Freeze Latency: {freeze_ms:.2f}ms (E2E spawn->frozen: {e2e_ms:.2f}ms)"
+            )
             print(f"[+] Forensic Report Extracted:\n{report.model_dump_json(indent=2)}")
 
             print("[*] Verifying frozen process remains suspended for 2s...")
             await asyncio.sleep(2.0)
             assert proc.poll() is None, "Process terminated instead of staying frozen!"
-            print(f"[+] Freeze Persistence Verified: proc.poll()={proc.poll()} (still frozen)")
+            print(
+                f"[+] Freeze Persistence Verified: proc.poll()={proc.poll()} (still frozen)"
+            )
         finally:
             monitor_task.cancel()
             try:

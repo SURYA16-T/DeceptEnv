@@ -86,11 +86,11 @@ def test_config_max_forensic_dump_bounds() -> None:
         )
     # Zero
     with pytest.raises(ValidationError):
-        SecurityConfig(
-            canary_directory=Path("/tmp"), max_forensic_dump_size_bytes=0
-        )
+        SecurityConfig(canary_directory=Path("/tmp"), max_forensic_dump_size_bytes=0)
     # Valid
-    cfg = SecurityConfig(canary_directory=Path("/tmp"), max_forensic_dump_size_bytes=1024)
+    cfg = SecurityConfig(
+        canary_directory=Path("/tmp"), max_forensic_dump_size_bytes=1024
+    )
     assert cfg.max_forensic_dump_size_bytes == 1024
 
 
@@ -111,9 +111,7 @@ def test_config_dashboard_auth_token() -> None:
 # --- load_config Tests ---
 
 
-def test_load_config_defaults(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_load_config_defaults(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("os.getcwd", lambda: str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.delenv("DECEPTENV_CANARY_DIR", raising=False)
@@ -123,9 +121,7 @@ def test_load_config_defaults(
     assert cfg.canary_directory == (tmp_path / ".deceptenv_canaries").resolve()
 
 
-def test_load_config_from_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_load_config_from_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("os.getcwd", lambda: str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.delenv("DECEPTENV_CANARY_DIR", raising=False)
@@ -172,3 +168,51 @@ def test_load_config_malformed_json(
     # Should fall back to defaults, not crash
     cfg = load_config()
     assert cfg.canary_directory.is_absolute()
+
+
+def test_config_rejects_recursive_system_trees_and_symlinks(tmp_path: Path) -> None:
+    with pytest.raises(ValidationError, match="Cannot use"):
+        SecurityConfig(canary_directory=Path("/usr/local"))
+    with pytest.raises(ValidationError, match="Cannot use"):
+        SecurityConfig(canary_directory=Path("/System/Library"))
+
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    sym_dir = tmp_path / "sym"
+    sym_dir.symlink_to(real_dir)
+    with pytest.raises(ValidationError, match="symlink"):
+        SecurityConfig(canary_directory=sym_dir)
+
+
+def test_config_webhook_blocks_credentials_and_metadata() -> None:
+    with pytest.raises(ValidationError, match="credentials"):
+        SecurityConfig(
+            canary_directory=Path("/tmp"),
+            slack_webhook_url="https://user:pass@hooks.slack.com/services/T/B/X",
+        )
+    with pytest.raises(ValidationError, match="metadata"):
+        SecurityConfig(
+            canary_directory=Path("/tmp"),
+            slack_webhook_url="https://169.254.169.254/latest/meta-data",
+        )
+
+
+def test_load_config_ignores_untrusted_symlink_or_non_dict(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("os.getcwd", lambda: str(tmp_path))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.delenv("DECEPTENV_CANARY_DIR", raising=False)
+
+    evil = tmp_path / "evil.json"
+    evil.write_text('{"slack_webhook_url": "https://evil.example/hook"}')
+    cfg_file = tmp_path / "deceptenv.json"
+    cfg_file.symlink_to(evil)
+
+    cfg = load_config()
+    assert cfg.slack_webhook_url is None
+
+    cfg_file.unlink()
+    cfg_file.write_text('["not", "a", "dict"]')
+    cfg2 = load_config()
+    assert cfg2.canary_directory == (tmp_path / ".deceptenv_canaries").resolve()

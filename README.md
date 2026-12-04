@@ -106,9 +106,10 @@ DeceptEnv executes a five-stage active defense and prevention pipeline inside st
    - **Self-Harm & Shell Protection:** Refuses to act on `pid <= 0`, own PID, `ppid`, or any PID in `get_process_lineage(os.getpid())`.
    - **Privilege Boundary Guard:** Cross-checks process owner (`UID` on POSIX, `SID` on Windows) before issuing suspension, raising `ProcessOwnershipViolation` on mismatch.
    - **Race-Safe Lock & Uncatchable Freeze:** Acquires a lazy `asyncio.Lock` and freezes offending threads via `os.kill(pid, signal.SIGSTOP)` or `ntdll.NtSuspendProcess` rather than killing the process (`SIGKILL`), keeping volatile memory intact for inspection.
-5. **Bounded Forensics, Alerting & Authenticated Console (`ForensicsExtractor`, `SlackNotifier`, `web.py`)**
+5. **Bounded Forensics, Alerting, Privacy Inspector & Filter Proxy (`ForensicsExtractor`, `SlackNotifier`, `privacy_inspector.py`, `proxy_blocker.py`, `web.py`)**
    - Extracts process ancestry tree (`get_process_lineage` with cycle guard), active INET sockets, and C2 URLs (full scheme, host, port, path, query), IPv4s, and Base64 strings from Linux `/proc/[pid]/mem` capped at `2MB` (`max_forensic_dump_size_bytes`), skipping unreadable kernel pages (`[vvar]`, `[vdso]`, `[vsyscall]`) per region.
-   - Validates `slack_webhook_url` (`https` + valid host) and serves a `127.0.0.1:8080` telemetry dashboard with HTML entity escaping (`escapeHtml`) and timing-safe Bearer authentication (`secrets.compare_digest` via `DECEPTENV_DASHBOARD_TOKEN`).
+   - Inspects website targets and pasted HTML/JS snippets via IP-pinned HTTPS connections (`_PinnedHTTPConnection`/`_PinnedHTTPSConnection`) with SSRF validation (blocking link-local, metadata, multicast, and internal DNS rebinding), enforces Ask-Before-Stop vs Auto-Blocker consent, and filters live HTTP/HTTPS `CONNECT` traffic on `127.0.0.1:8888`.
+   - Serves a `127.0.0.1:8080` telemetry dashboard (and `/healthz` liveness endpoint) with strict per-request nonce CSP, `Sec-Fetch-Site`/Origin/`Content-Type` CSRF checks, zero-`innerHTML` DOM rendering, and timing-safe Bearer authentication (`DECEPTENV_DASHBOARD_TOKEN`).
 
 ---
 
@@ -403,22 +404,25 @@ ARMED_COUNT: 4 / 4
 
 ```bash
 ruff check src/ tests/
+ruff format --check src/ tests/
 mypy src/ --ignore-missing-imports
-pytest tests/ -v -s --cov=deceptenv --cov-report=term-missing --tb=short
+pytest tests/ -v --cov=deceptenv --cov-report=term-missing --tb=short
 ```
 
 | Verification Suite | Outcome |
 | :--- | :--- |
-| `ruff check src/ tests/` | All checks passed (`E`, `F`, `B`, `S`, `I`) |
-| `mypy src/ --ignore-missing-imports` | Success: no issues found in 18 source files (`strict = true`) |
-| `pytest tests/` (unit + E2E simulation) | **74 passed in 3.60s** (`66%` overall coverage; `config.py` `100%`, `registry.py` `100%`, `notifier.py` `94%`, `forensics.py` `92%`, `monitor.py` `90%`, `mitigator.py` `86%`, `darwin.py` `84%`) |
+| `ruff check src/ tests/` | All checks passed (`E`, `F`, `B`, `S`, `I`, zero `S110`/`S310`/`E402`/`F841` ignores) |
+| `ruff format --check src/ tests/` | 39 files already formatted |
+| `mypy src/ --ignore-missing-imports` | Success: no issues found in 23 source files (`strict = true`) |
+| `pytest tests/` (unit + E2E simulation) | **119 passed in 5.14s** (`77.20%` overall coverage across 23 source files) |
 
 ---
 
 ## 6. Documentation & License
 
+- [SECURITY.md](SECURITY.md) — Threat model, architectural guarantees, and vulnerability disclosure policy
 - [VERIFICATION_PROOF.md](VERIFICATION_PROOF.md) — Complete verification log and prevention controls checklist
-- [USAGE_GUIDE.md](USAGE_GUIDE.md) — Additional CLI & Slack webhook setup walkthrough
+- [USAGE_GUIDE.md](USAGE_GUIDE.md) — Additional CLI, Real-Time Proxy (`127.0.0.1:8888`), and Slack setup walkthrough
 - [CAPSTONE_REPORT.md](CAPSTONE_REPORT.md) — Academic threat model and architectural design report
 - [CONTRIBUTING.md](CONTRIBUTING.md) — Development setup, style rules, and security guidelines
 - [CHANGELOG.md](CHANGELOG.md) — Release history (`v0.1.0`)
